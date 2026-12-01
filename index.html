@@ -94,6 +94,23 @@ body{font-family:Arial,sans-serif;background:var(--bg3);color:var(--text);font-s
 .voice-card{background:var(--bg2);border-left:3px solid var(--navy);border-radius:0 var(--radius) var(--radius) 0;padding:8px 12px;margin-bottom:8px;font-size:13px;line-height:1.6}
 .voice-prompt{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;font-weight:700;margin-bottom:3px}
 /* nwea */
+.nwgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+.nwcard{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.nwh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#F4F7FA;border-bottom:1px solid var(--border)}
+.nwsub{font-size:16px;font-weight:700;color:var(--navy)}
+.nwg{font-size:12px;color:var(--text3)}
+.nwk{font-size:11px;letter-spacing:.06em;color:var(--text3);font-weight:700}
+.nwst{display:flex;flex-wrap:wrap;gap:8px 22px;padding:14px;align-items:flex-start}
+.nwx{min-width:80px}.nwrit{padding-right:22px;border-right:1px solid var(--border)}
+.nwbig{font-size:34px;font-weight:800;line-height:1.05;color:var(--text)}
+.nwxv{font-size:18px;font-weight:700;color:var(--text)}
+.nwrg{margin:0 14px 10px;padding:6px 10px;border-radius:8px;background:#FCEBEB;color:#A32D2D;font-size:13px;font-weight:700}
+.nwsec{padding:10px 14px;border-top:1px solid var(--border)}
+.nwr{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--border);font-size:13px}.nwr:last-child{border-bottom:0}
+.nwv{text-align:right;white-space:nowrap}.nwl2{min-width:74px;text-align:right}
+.nwfoot{background:#FAFBFC;margin-top:auto}
+.nwp{display:inline-block;background:#E8EEF5;color:var(--navy);border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;margin:0 6px 6px 0}
+@media(max-width:480px){.nwgrid{grid-template-columns:1fr}}
 .nwea-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .nwea-blk{background:var(--bg2);border-radius:var(--radius);padding:10px;text-align:center}
 .nwea-score{font-size:22px;font-weight:700;color:var(--navy)}
@@ -1607,7 +1624,13 @@ function nweaPickTerm(id,v){ nweaTermSel[id]=v; selectStudent(id);
   setTimeout(()=>{ const t=[...document.querySelectorAll('.tab')].find(x=>x.textContent.trim()==='Progress monitoring'); if(t) t.click(); },30); }
 function nweaTerms(s){ return [...new Set((s.nweaResults||[]).map(r=>r.term))].sort((a,b)=>nweaTermKey(b)-nweaTermKey(a)); }
 function nweaSort(a,b){ return NWEA_ORDER.indexOf(a.subject)-NWEA_ORDER.indexOf(b.subject); }
-function nweaLevelChip(l){ return l ? `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:12px;white-space:nowrap;${NWEA_LEVEL_STYLE[l]||'background:#eee;color:#555'}">${escapeHtmlLite(l)}</span>` : ''; }
+const NWEA_LEVEL_LABEL = { Low:'Low', LoAvg:'Low Avg', Avg:'Avg', HiAvg:'High Avg', High:'High' };
+function nweaLevelChip(l){ return l ? `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:12px;white-space:nowrap;${NWEA_LEVEL_STYLE[l]||'background:#eee;color:#555'}">${escapeHtmlLite(NWEA_LEVEL_LABEL[l]||l)}</span>` : ''; }
+/* "Text-to-speech: A; Text-to-speech: B; Breaks" becomes "Text-to-speech: A, B", "Breaks" */
+function nweaAccList(txt){ const groups=[], idx={};
+  String(txt||'').split(';').map(x=>x.trim()).filter(Boolean).forEach(it=>{ const i=it.indexOf(':'); const key=i>0?it.slice(0,i).trim():it, val=i>0?it.slice(i+1).trim():'';
+    if(idx[key]===undefined){ idx[key]=groups.length; groups.push({key,vals:[]}); } if(val) groups[idx[key]].vals.push(val); });
+  return groups.map(g=>g.vals.length?g.key+': '+g.vals.join(', '):g.key); }
 function nweaOrd(n){ n=+n; if(!n) return '—'; const s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
 
 function nweaSummaryCard(s){
@@ -1638,30 +1661,32 @@ function nweaResultsHtml(s){
     const older = (s.nweaResults||[]).filter(x=>x.subject===r.subject && nweaTermKey(x.term)<nweaTermKey(r.term)).sort((a,b)=>nweaTermKey(b.term)-nweaTermKey(a.term));
     return older[0] || null;
   };
-  const th = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--text3)';
   const block = t => {
     const rows = (s.nweaResults||[]).filter(r=>r.term===t).sort(nweaSort);
-    return `${sel==='all'?`<div style="font-size:12px;font-weight:700;color:var(--navy);margin:10px 0 4px">${escapeHtmlLite(t)}</div>`:''}
-    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
-      <thead><tr><th style="${th};text-align:left">Subject</th><th style="${th};text-align:center">RIT</th><th style="${th};text-align:center">Percentile</th><th style="${th};text-align:center">Achievement</th><th style="${th};text-align:left">Lexile / Quantile</th><th style="${th};text-align:left">Test</th></tr></thead>
-      <tbody>${rows.map(r=>{
-        const p = prevOf(r), d = p && r.rit && p.rit ? (+r.rit)-(+p.rit) : null;
-        const arrow = d===null ? '' : `<div style="font-size:11px;font-weight:700;color:${d>0?'#3B6D11':d<0?'#A32D2D':'#854F0B'}" title="Since ${escapeHtmlLite(p.term)}">${d>0?'↑':d<0?'↓':'→'}${Math.abs(d)} since ${escapeHtmlLite(p.term)}</div>`;
-        const lq = r.lexile ? `Lexile ${escapeHtmlLite(r.lexile)} <span style="font-size:11px;color:var(--text3)">(${escapeHtmlLite(r.lexileMin)}–${escapeHtmlLite(r.lexileMax)})</span>`
-                 : r.quantile ? `Quantile ${escapeHtmlLite(r.quantile)} <span style="font-size:11px;color:var(--text3)">(${escapeHtmlLite(r.quantileMin)}–${escapeHtmlLite(r.quantileMax)})</span>` : '—';
-        const rg = +r.rapidGuessing||0;
-        const goals = (r.goals||[]).map(g=>`<span style="display:inline-flex;gap:5px;align-items:center;margin:2px 14px 2px 0">${escapeHtmlLite(g.name)} <b>${escapeHtmlLite(g.rit||'—')}</b><span style="color:var(--text3)">${escapeHtmlLite(g.range||'')}</span>${nweaLevelChip(g.level)}</span>`).join('');
-        return `<tr><td style="padding:8px;font-weight:700;vertical-align:top">${escapeHtmlLite(r.subject)}${r.screening?'<div style="font-size:10px;color:var(--text3);font-weight:400">Screening test</div>':''}</td>
-          <td style="padding:8px;text-align:center;vertical-align:top"><b style="font-size:16px">${escapeHtmlLite(r.rit||'—')}</b>${r.se?`<div style="font-size:11px;color:var(--text3)">±${escapeHtmlLite(r.se)}</div>`:''}${arrow}</td>
-          <td style="padding:8px;text-align:center;vertical-align:top">${nweaOrd(r.pct)}</td>
-          <td style="padding:8px;text-align:center;vertical-align:top">${nweaLevelChip(r.level)||'—'}</td>
-          <td style="padding:8px;vertical-align:top">${lq}</td>
-          <td style="padding:8px;font-size:12px;color:var(--text2);vertical-align:top">${escapeHtmlLite(r.date||'')}${r.minutes?' · '+escapeHtmlLite(r.minutes)+' min':''}${rg>=10?` · <span style="color:#A32D2D;font-weight:700">${Math.round(rg)}% rapid guessing</span>`:''}</td></tr>
-          ${goals||r.accommodations?`<tr><td></td><td colspan="5" style="padding:0 8px 9px;font-size:12px;border-bottom:1px solid var(--border)">
-            ${goals?`<div><span style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:.4px;margin-right:6px">GOAL AREAS</span>${goals}</div>`:''}
-            ${r.accommodations?`<div style="margin-top:3px;color:var(--text2)"><span style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:.4px;margin-right:6px">ACCOMMODATIONS USED</span>${escapeHtmlLite(r.accommodations)}</div>`:''}
-          </td></tr>`:''}`;
-      }).join('')}</tbody></table></div>`;
+    const cards = rows.map(r=>{
+      const p = prevOf(r), d = p && r.rit && p.rit ? (+r.rit)-(+p.rit) : null;
+      const arrow = d===null ? '' : `<div style="font-size:12px;font-weight:700;margin-top:2px;color:${d>0?'#3B6D11':d<0?'#A32D2D':'#854F0B'}">${d>0?'↑':d<0?'↓':'→'}${Math.abs(d)} since ${escapeHtmlLite(p.term)}</div>`;
+      const rg = parseFloat(r.rapidGuessing); const rgFlag = isFinite(rg) && rg>=10;
+      const lq = r.lexile ? ['LEXILE', r.lexile, r.lexileMin ? r.lexileMin+'–'+r.lexileMax : ''] : r.quantile ? ['QUANTILE', r.quantile, r.quantileMin ? r.quantileMin+'–'+r.quantileMax : ''] : null;
+      const meta = [r.date, r.minutes ? r.minutes+' min' : ''].filter(Boolean).map(escapeHtmlLite).join(' · ');
+      const top = { Low:'#A32D2D', LoAvg:'#854F0B', Avg:'#888780', HiAvg:'#0F6E56', High:'#0F6E56' }[r.level] || 'var(--border)';
+      const stat = (k,v,sub) => `<div class="nwx"><div class="nwk">${k}</div><div class="nwxv">${v}</div>${sub?`<div class="nwg">${sub}</div>`:''}</div>`;
+      const goals = (r.goals||[]).map(g=>`<div class="nwr"><span>${escapeHtmlLite(g.name)}</span><span class="nwv"><b>${escapeHtmlLite(g.rit||'—')}</b> <span class="nwg">${escapeHtmlLite(g.range||'')}</span></span><span class="nwl2">${nweaLevelChip(g.level)}</span></div>`).join('');
+      const acc = nweaAccList(r.accommodations).map(a=>`<span class="nwp">${escapeHtmlLite(a)}</span>`).join('');
+      return `<div class="nwcard" style="border-top:4px solid ${top}">
+        <div class="nwh"><div class="nwsub">${escapeHtmlLite(r.subject)}${r.screening?' <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:12px;background:#FAEEDA;color:#854F0B;margin-left:6px">Screening</span>':''}</div><div class="nwg" style="font-size:13px">${meta}</div></div>
+        <div class="nwst">
+          <div class="nwx nwrit"><div class="nwk">RIT</div><div class="nwbig">${escapeHtmlLite(r.rit||'—')}</div>${r.se?`<div class="nwg">±${escapeHtmlLite(r.se)}</div>`:''}${arrow}</div>
+          ${stat('PERCENTILE', nweaOrd(r.pct), '')}
+          <div class="nwx"><div class="nwk">ACHIEVEMENT</div><div class="nwxv" style="padding-top:2px">${nweaLevelChip(r.level)||'—'}</div></div>
+          ${lq ? stat(lq[0], escapeHtmlLite(lq[1]), escapeHtmlLite(lq[2])) : ''}
+        </div>
+        ${rgFlag?`<div class="nwrg">⚠ ${Math.round(rg)}% rapid guessing on this test</div>`:''}
+        ${goals?`<div class="nwsec"><div class="nwk" style="margin-bottom:4px">GOAL AREAS</div>${goals}</div>`:''}
+        ${acc?`<div class="nwsec nwfoot"><div class="nwk" style="margin-bottom:6px">ACCOMMODATIONS USED</div>${acc}</div>`:''}
+      </div>`;
+    }).join('');
+    return `${sel==='all'?`<div style="font-size:12px;font-weight:700;color:var(--navy);margin:12px 0 6px">${escapeHtmlLite(t)}</div>`:''}<div class="nwgrid">${cards}</div>`;
   };
   const pill = (v,l) => `<span class="pill${sel===v?' on':''}" onclick="nweaPickTerm('${s.id}','${v}')">${escapeHtmlLite(l)}</span>`;
   return `<div class="card"><div class="card-title"><i class="ti ti-chart-line"></i> NWEA MAP Growth</div>
