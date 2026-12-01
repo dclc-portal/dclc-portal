@@ -23,6 +23,11 @@
     width: 100%; padding: 9px 10px; font-size: 14px; border: 1px solid var(--border); border-radius: 6px; font-family: Arial;
   }
   textarea { min-height: 110px; resize: vertical; }
+  /* Fill-in-the-blank: small boxes that sit inside the sentence */
+  .qtext input.fibBox { display: inline-block; width: 7em; min-width: 5em; max-width: 100%; padding: 3px 6px; margin: 2px 3px; font-size: 15px; line-height: 1.3;
+    border: 1px solid var(--border); border-bottom: 2px solid var(--navy); border-radius: 4px 4px 0 0; background: #fff; vertical-align: baseline; }
+  .qtext input.fibBox:focus { outline: 2px solid #9cc0ea; outline-offset: 1px; background: #f0f6ff; }
+  .qtext input.fibBox.filled { background: #f0f6ff; }
   .mc-option { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; font-size: 14px; cursor: pointer; }
   .mc-option input { margin-top: 3px; }
   #nameGate { max-width: 400px; margin: 80px auto; text-align: center; }
@@ -236,6 +241,34 @@
     el.style.display = 'block';
   }
 
+  // ── FILL IN THE BLANK ─────────────────────────────────────────
+  // Question text holds {blank} markers. Each one becomes a small text box
+  // in the sentence; answers are saved one per blank (name q3_b0, q3_b1...).
+  var BLANK_RE = /\{blank\}/gi;
+  function fibPieces(text){
+    var parts = String(text || '').split(BLANK_RE);
+    if(parts.length < 2) parts = [String(text || ''), ''];   // no marker: one box at the end
+    return parts;
+  }
+  /** The sentence with underscores where the boxes are (used for printing, read-aloud and the review list). */
+  function fibPlainText(text){ return fibPieces(text).join('_____'); }
+  function fibHtml(text, qid){
+    var parts = fibPieces(text), html = '';
+    parts.forEach(function(part, i){
+      html += escapeHtml(part);
+      if(i < parts.length - 1){
+        html += '<input type="text" class="fibBox" name="' + qid + '_b' + i + '" autocomplete="off" spellcheck="false" aria-label="Blank ' + (i + 1) + ' of ' + (parts.length - 1) + '">';
+      }
+    });
+    return html;
+  }
+  /** Widens a blank as the student types, so long answers stay readable. */
+  function fibResize(el){
+    if(!el || !el.classList || !el.classList.contains('fibBox')) return;
+    el.style.width = Math.min(Math.max(7, (el.value || '').length + 2), 40) + 'ch';
+    el.classList.toggle('filled', !!el.value);
+  }
+
   function renderTest(){
     document.getElementById('testTitle').textContent = testData.title;
     document.getElementById('testStudentLine').textContent = studentName;
@@ -274,9 +307,14 @@
       // word bank above) and shows the same floating, crossed-off-as-
       // used strip in paced mode.
 
-      var qHtml = '<div class="card" data-qtype="' + q.type + '" data-qid="' + qid + '">';
+      var isFib = (q.type === 'fillinblank');
+      var qHtml = '<div class="card" data-qtype="' + q.type + '" data-qid="' + qid + '"' + (isFib ? ' data-qtext="' + escapeHtml(fibPlainText(q.text)) + '"' : '') + '>';
       qHtml += '<div class="qnum">Question ' + (qIndex + 1) + '</div>';
-      qHtml += '<div class="qtext">' + escapeHtml(q.text || (q.type === 'matching' ? (q.sectionTitle || 'Matching') : '')) + '</div>';
+      if(isFib){
+        qHtml += '<div class="qtext">' + fibHtml(q.text, qid) + '</div>';
+      } else {
+        qHtml += '<div class="qtext">' + escapeHtml(q.text || (q.type === 'matching' ? (q.sectionTitle || 'Matching') : '')) + '</div>';
+      }
       if(q.image){
         qHtml += '<img class="qimg" src="' + escapeHtml(q.image) + '" alt="Question image" loading="lazy">';
       }
@@ -325,6 +363,7 @@
 
     container.innerHTML = html;
     container.addEventListener('change', refreshMatching);
+    container.addEventListener('input', function(e){ fibResize(e.target); });
     refreshMatching();
     document.getElementById('testWrap').style.display = 'block';
 
@@ -389,7 +428,7 @@
     if(!card) return chunks;
     var qtextEl = card.querySelector('.qtext');
     chunks.push({ text: 'Question ' + (idx + 1) + '.', el: qtextEl });
-    add(qtextEl ? qtextEl.textContent : '', qtextEl);
+    add(cardQuestionText(card), qtextEl);
     var qtype = card.getAttribute('data-qtype');
     if(qtype === 'multiplechoice' || qtype === 'truefalse'){
       var labels = card.querySelectorAll('label.mc-option');
@@ -416,6 +455,14 @@
       }
     }
     return chunks;
+  }
+
+  /** A card's question text: fill-in-the-blank cards use the version with underscores. */
+  function cardQuestionText(card){
+    var t = card.getAttribute('data-qtext');
+    if(t != null) return t;
+    var el = card.querySelector('.qtext');
+    return el ? el.textContent : '';
   }
 
   function clearSpeaking(){
@@ -566,6 +613,7 @@
       document.querySelectorAll('#questions [name="' + name.replace(/"/g, '') + '"]').forEach(function(el){
         if(el.type === 'radio') el.checked = (el.value === val);
         else el.value = val;
+        fibResize(el);
       });
     });
     refreshMatching();
@@ -686,8 +734,7 @@
       var card = stepEl.querySelector('.card');
       if(!card) return;
       qNum++;
-      var qtextEl = card.querySelector('.qtext');
-      var qtext = qtextEl ? qtextEl.textContent : '';
+      var qtext = cardQuestionText(card);
       var summary = summarizeStepAnswer(card);
       var unanswered = (summary === 'Not answered');
       html += '<div class="reviewRow" onclick="jumpToStep(' + idx + ')">' +
@@ -715,6 +762,12 @@
     } else if(qtype === 'multiplechoice' || qtype === 'truefalse'){
       var checked = card.querySelector('input[type="radio"]:checked');
       return checked ? checked.value : 'Not answered';
+    } else if(qtype === 'fillinblank'){
+      var boxes = card.querySelectorAll('input.fibBox');
+      var filled = Array.prototype.filter.call(boxes, function(b){ return b.value.trim(); });
+      if(!filled.length) return 'Not answered';
+      var list = Array.prototype.map.call(boxes, function(b){ return b.value.trim() || '___'; }).join(', ');
+      return boxes.length > 1 ? filled.length + ' of ' + boxes.length + ' blanks filled: ' + list : list;
     } else {
       var field = card.querySelector('input[type="text"], textarea, select');
       return (field && field.value) ? field.value : 'Not answered';
@@ -766,9 +819,14 @@
     var answers = [];
     var cards = document.querySelectorAll('#questions .card');
     cards.forEach(function(card){
-      var qtext = card.querySelector('.qtext').textContent;
+      var qtext = cardQuestionText(card);
       var qtype = card.getAttribute('data-qtype');
-      if(qtype === 'matching'){
+      if(qtype === 'fillinblank'){
+        // One answer per blank, in order. "answer" joins them for older reports.
+        var blanks = Array.prototype.map.call(card.querySelectorAll('input.fibBox'), function(b){ return b.value.trim() || '(blank)'; });
+        var anyFilled = blanks.some(function(v){ return v !== '(blank)'; });
+        answers.push({ question: qtext, type: qtype, blanks: blanks, answer: anyFilled ? blanks.join(' | ') : '(blank)' });
+      } else if(qtype === 'matching'){
         var selects = card.querySelectorAll('select');
         var rowAnswers = [];
         selects.forEach(function(sel){
