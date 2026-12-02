@@ -3759,6 +3759,12 @@ function hubForPeriod(ev, p, list, nameOf){
   return list.filter(x=>{ const k=hubNameKey(nameOf(x)); return mineK.has(k) || !allK.has(k); });
 }
 
+// Build state is kept per period card (key = eventId~period), so loading a
+// file or building on one period's card never shows up on the others.
+const hubKey = (id, p) => id + '~' + (p==null ? '' : p);
+const hubEvOf = k => String(k).split('~')[0];
+const hubPOf = k => String(k).split('~')[1] || '';
+
 function hubSlotHtml(ev, p){
   if(!hubStatus){
     if(hubStatusErr) return `<div style="font-size:12px;color:#A32D2D;margin:-4px 0 10px">💻 ${escapeHtmlLite(hubStatusErr)}</div>`;
@@ -3766,83 +3772,80 @@ function hubSlotHtml(ev, p){
   }
   let st = hubStatus.events[ev.id];
   if(!st) return '';
-  const id = ev.id;
+  const id = ev.id, k = hubKey(id, p);
   st = Object.assign({}, st, {
     submissions: hubForPeriod(ev, p, st.submissions||[], s=>s.studentName),
     readAloudNames: hubForPeriod(ev, p, st.readAloudNames||[], n=>n)
   });
+  const multi = (st.periods||[]).length > 1 && p != null && p !== '' && (st.periods||[]).map(String).indexOf(String(p)) !== -1;
+  const mine = multi && st.byPeriod ? st.byPeriod[p] || st.byPeriod[String(p)] || null : null;
   const canEdit = !isPrincipal;
   const chips = [];
-  let canBuild = false;
+  let canBuild = false, isBuilt = false;
   if(st.status==='paper') return '';                      // card already says Paper only
   if(st.status==='allpaper') chips.push(hubChip('All paper — no file needed','warn'));
   else if(st.status==='noperiod') chips.push(hubChip('Add a period in Test Calendar to build','bad'));
   else if(st.status==='badcourse') chips.push(hubChip('Course isn’t on the teacher’s schedule — fix it in Test Calendar','bad'));
-  else if(st.status==='built'){ chips.push(hubChip('💻 Digital test built','ok')); canBuild = true; }
+  else if(multi){
+    // This card's own period
+    isBuilt = !!mine || (st.status!=='notbuilt' && (st.missing||[]).map(String).indexOf(String(p))===-1);
+    chips.push(isBuilt ? hubChip('💻 P'+p+' built','ok') : hubChip('💻 P'+p+' not built','bad'));
+    canBuild = true;
+  }
+  else if(st.status==='built'){ chips.push(hubChip('💻 Digital test built','ok')); canBuild = true; isBuilt = true; }
   else if(st.status==='partial'){
-    const done = st.periods.filter(p=>st.missing.indexOf(p)===-1);
+    const done = st.periods.filter(x=>st.missing.indexOf(x)===-1);
     chips.push(hubChip('💻 Built — '+pList(done),'ok'));
     chips.push(hubChip(pList(st.missing)+(st.missing.length>1?' need':' needs')+' a file','bad'));
-    canBuild = true;
+    canBuild = true; isBuilt = true;
   }
   else if(st.status==='notbuilt'){ chips.push(hubChip('💻 Digital test not built','bad')); canBuild = true; }
 
+  const shown = multi ? mine : st.built;
   const subs = st.submissions || [];
   const unprinted = subs.filter(s=>!s.printed).length;
   const btns = [];
-  if(st.built && st.built.link) btns.push(`<a class="btn btn-sm" href="${escapeHtmlLite(st.built.link)}" target="_blank" rel="noopener">Open student link</a>`);
-  if(subs.length) btns.push(`<button class="btn btn-sm" onclick="hubToggle('${id}','print')">🖨 ${subs.length} submitted${unprinted?` · <b style="color:#A32D2D">${unprinted} not printed</b>`:' · all printed'}</button>`);
-  if(canEdit && canBuild) btns.push(`<button class="btn btn-sm" style="background:var(--navy);color:#fff;border-color:var(--navy)" onclick="hubToggle('${id}','build')">${st.status==='built'?'Replace test file':'Build digital test'}</button>`);
+  if(shown && shown.link) btns.push(`<a class="btn btn-sm" href="${escapeHtmlLite(shown.link)}" target="_blank" rel="noopener">Open student link</a>`);
+  if(subs.length) btns.push(`<button class="btn btn-sm" onclick="hubToggle('${k}','print')">🖨 ${subs.length} submitted${unprinted?` · <b style="color:#A32D2D">${unprinted} not printed</b>`:' · all printed'}</button>`);
+  if(canEdit && canBuild) btns.push(`<button class="btn btn-sm" style="background:var(--navy);color:#fff;border-color:var(--navy)" onclick="hubToggle('${k}','build')">${isBuilt&&(multi||st.status==='built')?'Replace test file':'Build digital test'}</button>`);
 
   let html = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 10px">
     ${chips.join('')}
-    ${st.built && st.built.title ? `<span style="font-size:12px;color:var(--text2)">${escapeHtmlLite(st.built.title)}</span>` : ''}
+    ${shown && shown.title ? `<span style="font-size:12px;color:var(--text2)">${escapeHtmlLite(shown.title)}</span>` : ''}
     <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${btns.join('')}</span>
   </div>`;
-  if(hubMsg[id]) html += `<div style="font-size:12px;margin:-4px 0 10px;color:${hubMsg[id].ok?'#0F6E56':'#A32D2D'};font-weight:700">${escapeHtmlLite(hubMsg[id].text)}</div>`;
-  if(hubOpen[id]==='build' && canEdit && canBuild) html += hubBuildPanel(ev, st);
-  if(hubOpen[id]==='print') html += hubPrintPanel(ev, st, p);
+  if(hubMsg[k]) html += `<div style="font-size:12px;margin:-4px 0 10px;color:${hubMsg[k].ok?'#0F6E56':'#A32D2D'};font-weight:700">${escapeHtmlLite(hubMsg[k].text)}</div>`;
+  if(hubOpen[k]==='build' && canEdit && canBuild) html += hubBuildPanel(ev, st, p, multi, isBuilt);
+  if(hubOpen[k]==='print') html += hubPrintPanel(ev, st, p);
   return html;
 }
 
-function hubBuildPanel(ev, st){
-  const id = ev.id, f = hubFiles[id], busy = hubBusy[id];
-  const everyone = !!hubEveryone[id];
-  const done = st.periods.filter(p=>st.missing.indexOf(p)===-1);
-  let buttons = '';
+function hubBuildPanel(ev, st, p, multi, isBuilt){
+  const id = ev.id, k = hubKey(id, p), f = hubFiles[k], busy = hubBusy[k];
+  const everyone = !!hubEveryone[k];
   const dis = (!f || busy) ? 'disabled' : '';
   const primary = 'background:var(--navy);color:#fff;border-color:var(--navy)';
-  if(st.status==='partial'){
-    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','missing')">${busy===true?'Building…':'Build for '+pList(st.missing)}</button>
-      <button class="btn btn-sm" ${dis} onclick="hubBuild('${id}','all')">Build for all periods (replaces ${pList(done)})</button>`;
+  let buttons = '';
+  if(multi){
+    // Default on a period card: build just this period (each grade can have its own version)
+    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${k}','period:${p}')">${busy==='period:'+p?'Building…':(isBuilt?'Replace P'+p+' only':'Build P'+p+' only')}</button>
+      <button class="btn btn-sm" ${dis} onclick="if(confirm('Use this same file for every period (${pList(st.periods)})? It replaces any period that already has its own file.'))hubBuild('${k}','all')">${busy==='all'?'Building…':'Same file for all '+st.periods.length+' periods'}</button>`;
   } else {
-    const lbl = st.status==='built' ? 'Replace test file' : (st.periods.length>1 ? 'Build for all '+st.periods.length+' periods' : 'Build test');
-    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','all')">${busy===true?'Building…':lbl}</button>`;
-  }
-  // Different version per period (e.g. 6th / 7th / 8th grade sections of one course)
-  let perPeriod = '';
-  if(st.periods.length>1){
-    const builtP = p => st.status!=='notbuilt' && st.missing.indexOf(p)===-1;
-    const which = hubBusy[id] && String(hubBusy[id]).indexOf('period:')===0 ? hubBusy[id].slice(7) : '';
-    perPeriod = `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #c9dcef">
-      <div style="font-size:12px;font-weight:700;color:var(--navy)">Different version for each period?</div>
-      <div style="font-size:11px;color:var(--text3);margin:2px 0 6px">Load that period’s file, then build just that period. Repeat for each period.</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${st.periods.map(p=>`<button class="btn btn-sm" ${dis} onclick="hubBuild('${id}','period:${p}')">${which===String(p)?'Building…':(builtP(p)?'Replace P'+p+' only':'Build P'+p+' only')}</button>`).join('')}</div>
-    </div>`;
+    const lbl = st.status==='built' ? 'Replace test file' : 'Build test';
+    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${k}','all')">${busy?'Building…':lbl}</button>`;
   }
   const ra = (st.readAloudNames||[]).length ? `<div style="font-size:12px;color:var(--text2);margin:6px 0">🔊 Read aloud turns on automatically for ${st.readAloudNames.map(escapeHtmlLite).join(', ')}.</div>` : '';
   const pacingLine = st.dig ? (st.pacingCount ? `${st.pacingCount} of ${st.dig} digital students checked for one at a time below` : 'none checked for one at a time below yet') : 'no digital students';
   return `<div style="background:#f6faff;border:1px solid #c9dcef;border-radius:8px;padding:12px;margin:0 0 12px">
-    <div style="font-size:13px;font-weight:700;color:var(--navy)">${st.status==='built'?'Replace':'Build'} digital test — ${escapeHtmlLite(ev.class)} · ${escapeHtmlLite(ev.teacher||'')} · ${escapeHtmlLite(fmtShortDate(ev.date))}</div>
-    <div style="font-size:12px;color:var(--text2);margin-top:2px">Periods: ${st.periods.map(p=>st.missing.indexOf(p)===-1&&st.status!=='notbuilt'?'<b>P'+p+' (built)</b>':'<b>P'+p+'</b>').join(', ')} · Saves to Digital Tests › ${escapeHtmlLite(ev.teacher||'')} › ${escapeHtmlLite(ev.class)}</div>
+    <div style="font-size:13px;font-weight:700;color:var(--navy)">${isBuilt?'Replace':'Build'} digital test — ${escapeHtmlLite(ev.class)} · ${escapeHtmlLite(ev.teacher||'')} · ${escapeHtmlLite(fmtShortDate(ev.date))}${multi?' · <span style="background:var(--navy);color:#fff;border-radius:10px;padding:1px 8px">P'+escapeHtmlLite(p)+'</span>':''}</div>
+    <div style="font-size:12px;color:var(--text2);margin-top:2px">${multi?'This card is P'+escapeHtmlLite(p)+'. Load the file for P'+escapeHtmlLite(p)+'’s students.':'Periods: '+st.periods.map(x=>'<b>P'+x+'</b>').join(', ')} · Saves to Digital Tests › ${escapeHtmlLite(ev.teacher||'')} › ${escapeHtmlLite(ev.class)}</div>
     ${(st.offPeriods||[]).length?`<div style="font-size:12px;color:#A32D2D;margin-top:4px">Heads up: the schedule shows this course in ${pList(st.taughtPeriods)||'no periods'}, not ${pList(st.offPeriods)}.</div>`:''}
-    <button type="button" onclick="hubPickFile('${id}')" style="display:block;width:100%;border:2px dashed ${f?'#97C459':'#9FC2E7'};border-radius:8px;padding:14px;text-align:center;color:${f?'#0F6E56':'#185FA5'};background:#fff;margin:10px 0;cursor:pointer;font-size:13px;font-family:Arial">
+    <button type="button" onclick="hubPickFile('${k}')" style="display:block;width:100%;border:2px dashed ${f?'#97C459':'#9FC2E7'};border-radius:8px;padding:14px;text-align:center;color:${f?'#0F6E56':'#185FA5'};background:#fff;margin:10px 0;cursor:pointer;font-size:13px;font-family:Arial">
       ${f ? 'Loaded: '+escapeHtmlLite(f.name)+' — click to choose a different file' : 'Click to choose the test JSON file'}</button>
-    <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer"><input type="checkbox" ${everyone?'checked':''} onchange="hubEveryone['${id}']=this.checked;paintHubSlots()" style="width:15px;height:15px"> <b>One question at a time for everyone</b></label>
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer"><input type="checkbox" ${everyone?'checked':''} onchange="hubEveryone['${k}']=this.checked;paintHubSlots()" style="width:15px;height:15px"> <b>One question at a time for everyone</b></label>
     <div style="font-size:11px;color:var(--text3);margin:2px 0 0 21px">${everyone?'Every digital student gets one question at a time.':'Unchecked: set per student — '+pacingLine+'.'}</div>
     ${ra}
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${buttons}<button class="btn btn-sm" onclick="hubToggle('${id}','build')">Cancel</button></div>
-    ${perPeriod}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${buttons}<button class="btn btn-sm" onclick="hubToggle('${k}','build')">Cancel</button></div>
   </div>`;
 }
 
@@ -3864,44 +3867,43 @@ function hubPrintPanel(ev, st, p){
   </div>`;
 }
 
-function hubToggle(id, which){
-  hubOpen[id] = hubOpen[id]===which ? null : which;
-  if(hubOpen[id]==='build') hubMsg[id] = null;
+function hubToggle(k, which){
+  hubOpen[k] = hubOpen[k]===which ? null : which;
+  if(hubOpen[k]==='build') hubMsg[k] = null;
   paintHubSlots();
 }
 
-function hubPickFile(id){
+function hubPickFile(k){
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = '.json,application/json,text/plain';
   inp.onchange = () => {
     const file = inp.files && inp.files[0]; if(!file) return;
     const rd = new FileReader();
     rd.onload = () => {
-      try{ JSON.parse(rd.result); } catch(e){ hubMsg[id] = { ok:false, text:'That file isn’t a test JSON file — check you picked the right one.' }; paintHubSlots(); return; }
-      hubFiles[id] = { name:file.name, text:rd.result }; hubMsg[id] = null; paintHubSlots();
+      try{ JSON.parse(rd.result); } catch(e){ hubMsg[k] = { ok:false, text:'That file isn’t a test JSON file — check you picked the right one.' }; paintHubSlots(); return; }
+      hubFiles[k] = { name:file.name, text:rd.result }; hubMsg[k] = null; paintHubSlots();
     };
     rd.readAsText(file);
   };
   inp.click();
 }
 
-async function hubBuild(id, mode){
-  const f = hubFiles[id]; if(!f || hubBusy[id]) return;
-  const onePeriod = String(mode).indexOf('period:')===0;
-  hubBusy[id] = onePeriod ? mode : true; hubMsg[id] = null; paintHubSlots();
+async function hubBuild(k, mode){
+  const id = hubEvOf(k);
+  const f = hubFiles[k]; if(!f || hubBusy[k]) return;
+  hubBusy[k] = mode; hubMsg[k] = null; paintHubSlots();
   try{
-    const r = await drivePost({ action:'hubBuild', eventId:id, jsonText:f.text, fileName:f.name, everyone:!!hubEveryone[id], mode });
+    const r = await drivePost({ action:'hubBuild', eventId:id, jsonText:f.text, fileName:f.name, everyone:!!hubEveryone[k], mode });
     if(r && r.ok){
-      hubMsg[id] = { ok:true, text:(r.replaced?'Replaced — ':'Built — ')+'“'+(r.title||'test')+'” is live'+(r.periods?' for '+pList(r.periods):'')+'.'+(onePeriod?' Load the next period’s file to keep going.':'') };
-      delete hubFiles[id];
-      if(!onePeriod) hubOpen[id] = null;   // per-period builds keep the panel open for the next file
-      hubBusy[id] = false;
+      hubMsg[k] = { ok:true, text:(r.replaced?'Replaced — ':'Built — ')+'“'+(r.title||'test')+'” is live'+(r.periods?' for '+pList(r.periods):'')+'.' };
+      delete hubFiles[k]; hubOpen[k] = null;
+      hubBusy[k] = false;
       await loadHubStatus();
       return;
     }
-    hubMsg[id] = { ok:false, text:(r && (r.error||r.message)) || 'The build didn’t finish. Try again.' };
-  } catch(e){ hubMsg[id] = { ok:false, text:'Could not reach the Testing Hub. Try again.' }; }
-  hubBusy[id] = false; paintHubSlots();
+    hubMsg[k] = { ok:false, text:(r && (r.error||r.message)) || 'The build didn’t finish. Try again.' };
+  } catch(e){ hubMsg[k] = { ok:false, text:'Could not reach the Testing Hub. Try again.' }; }
+  hubBusy[k] = false; paintHubSlots();
 }
 
 // Print finished digital tests — same layout as the Testing Hub's print tab.
