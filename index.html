@@ -3813,11 +3813,22 @@ function hubBuildPanel(ev, st){
   const dis = (!f || busy) ? 'disabled' : '';
   const primary = 'background:var(--navy);color:#fff;border-color:var(--navy)';
   if(st.status==='partial'){
-    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','missing')">${busy?'Building…':'Build for '+pList(st.missing)}</button>
+    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','missing')">${busy===true?'Building…':'Build for '+pList(st.missing)}</button>
       <button class="btn btn-sm" ${dis} onclick="hubBuild('${id}','all')">Build for all periods (replaces ${pList(done)})</button>`;
   } else {
     const lbl = st.status==='built' ? 'Replace test file' : (st.periods.length>1 ? 'Build for all '+st.periods.length+' periods' : 'Build test');
-    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','all')">${busy?'Building…':lbl}</button>`;
+    buttons = `<button class="btn btn-sm" style="${primary}" ${dis} onclick="hubBuild('${id}','all')">${busy===true?'Building…':lbl}</button>`;
+  }
+  // Different version per period (e.g. 6th / 7th / 8th grade sections of one course)
+  let perPeriod = '';
+  if(st.periods.length>1){
+    const builtP = p => st.status!=='notbuilt' && st.missing.indexOf(p)===-1;
+    const which = hubBusy[id] && String(hubBusy[id]).indexOf('period:')===0 ? hubBusy[id].slice(7) : '';
+    perPeriod = `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #c9dcef">
+      <div style="font-size:12px;font-weight:700;color:var(--navy)">Different version for each period?</div>
+      <div style="font-size:11px;color:var(--text3);margin:2px 0 6px">Load that period’s file, then build just that period. Repeat for each period.</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${st.periods.map(p=>`<button class="btn btn-sm" ${dis} onclick="hubBuild('${id}','period:${p}')">${which===String(p)?'Building…':(builtP(p)?'Replace P'+p+' only':'Build P'+p+' only')}</button>`).join('')}</div>
+    </div>`;
   }
   const ra = (st.readAloudNames||[]).length ? `<div style="font-size:12px;color:var(--text2);margin:6px 0">🔊 Read aloud turns on automatically for ${st.readAloudNames.map(escapeHtmlLite).join(', ')}.</div>` : '';
   const pacingLine = st.dig ? (st.pacingCount ? `${st.pacingCount} of ${st.dig} digital students checked for one at a time below` : 'none checked for one at a time below yet') : 'no digital students';
@@ -3831,6 +3842,7 @@ function hubBuildPanel(ev, st){
     <div style="font-size:11px;color:var(--text3);margin:2px 0 0 21px">${everyone?'Every digital student gets one question at a time.':'Unchecked: set per student — '+pacingLine+'.'}</div>
     ${ra}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${buttons}<button class="btn btn-sm" onclick="hubToggle('${id}','build')">Cancel</button></div>
+    ${perPeriod}
   </div>`;
 }
 
@@ -3875,12 +3887,14 @@ function hubPickFile(id){
 
 async function hubBuild(id, mode){
   const f = hubFiles[id]; if(!f || hubBusy[id]) return;
-  hubBusy[id] = true; hubMsg[id] = null; paintHubSlots();
+  const onePeriod = String(mode).indexOf('period:')===0;
+  hubBusy[id] = onePeriod ? mode : true; hubMsg[id] = null; paintHubSlots();
   try{
     const r = await drivePost({ action:'hubBuild', eventId:id, jsonText:f.text, fileName:f.name, everyone:!!hubEveryone[id], mode });
     if(r && r.ok){
-      hubMsg[id] = { ok:true, text:(r.replaced?'Replaced — ':'Built — ')+'“'+(r.title||'test')+'” is live'+(r.periods?' for '+pList(r.periods):'')+'.' };
-      delete hubFiles[id]; hubOpen[id] = null;
+      hubMsg[id] = { ok:true, text:(r.replaced?'Replaced — ':'Built — ')+'“'+(r.title||'test')+'” is live'+(r.periods?' for '+pList(r.periods):'')+'.'+(onePeriod?' Load the next period’s file to keep going.':'') };
+      delete hubFiles[id];
+      if(!onePeriod) hubOpen[id] = null;   // per-period builds keep the panel open for the next file
       hubBusy[id] = false;
       await loadHubStatus();
       return;
