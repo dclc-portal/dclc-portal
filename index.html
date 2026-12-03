@@ -5522,13 +5522,46 @@ async function saveCalendarEvents(opts){
   } catch(e){ console.warn('Calendar save failed:', e); }
 }
 // Prep check-offs save only the one change (see patchCalendarEvent in Code.gs).
-async function patchCalendarEvent(eventId, patch){
-  try{
-    const r = await drivePost({ action:'patchCalendarEvent', eventId, patch });
-    if(r && r.ok===false && r.error && !r.blocked) alert(r.error);
-    return r;
-  } catch(e){ console.warn('Check-off save failed:', e); }
+// Clicks on the same test within about a second are grouped into ONE save,
+// so checking in a whole period doesn't send a dozen separate saves.
+const _calPatchQ = {};   // eventId -> { patch, waiters, timer }
+function patchCalendarEvent(eventId, patch){
+  return new Promise(resolve=>{
+    const q = _calPatchQ[eventId] || (_calPatchQ[eventId] = { patch:{}, waiters:[] });
+    if(patch.completed !== undefined) q.patch.completed = patch.completed;
+    if(patch.attendance) q.patch.attendance = Object.assign(q.patch.attendance || {}, patch.attendance);
+    q.waiters.push(resolve);
+    clearTimeout(q.timer);
+    q.timer = setTimeout(()=>flushCalPatch(eventId), 1200);
+    calSavingBadge();
+  });
 }
+async function flushCalPatch(eventId){
+  const q = _calPatchQ[eventId]; if(!q) return;
+  delete _calPatchQ[eventId];
+  clearTimeout(q.timer);
+  let r;
+  try{
+    r = await drivePost({ action:'patchCalendarEvent', eventId, patch:q.patch });
+    if(r && r.ok===false && r.error && !r.blocked) alert(r.error);
+  } catch(e){ console.warn('Check-off save failed:', e); }
+  q.waiters.forEach(w=>w(r));
+  calSavingBadge();
+}
+// Small "Saving…" note so it's clear when check-offs are still on their way
+function calSavingBadge(){
+  let el = document.getElementById('calSavingBadge');
+  const pending = Object.keys(_calPatchQ).length;
+  if(!el){ el = document.createElement('div'); el.id = 'calSavingBadge';
+    el.style.cssText = 'position:fixed;right:16px;bottom:16px;background:var(--navy);color:#fff;font-size:12px;font-weight:700;padding:6px 12px;border-radius:20px;z-index:9999;box-shadow:0 2px 8px rgba(0,0,0,.2);display:none';
+    document.body.appendChild(el); }
+  el.textContent = 'Saving check-offs…';
+  el.style.display = pending ? 'block' : 'none';
+}
+// Don't lose check-offs if the page is closed during the short wait
+window.addEventListener('beforeunload', e=>{
+  if(Object.keys(_calPatchQ).length){ Object.keys(_calPatchQ).forEach(flushCalPatch); e.preventDefault(); e.returnValue=''; }
+});
 
 // Re-runs student matching for every upcoming, not-yet-completed approved event,
 // using whatever is currently in student records (teacherList / STUDENT_SCHEDULES).
