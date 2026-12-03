@@ -4967,13 +4967,11 @@ async function loadCalendarEvents(){
   if(btn){ btn.innerHTML='<i class="ti ti-refresh" style="animation:spin 1s linear infinite"></i> Syncing...'; btn.disabled=true; }
 
   try{
-    // Always load discarded IDs first before fetching events
-    await loadDiscardedIds();
-    const r = await driveFetch('getCalendarEvents');
+    // Discarded IDs, the Google Calendar read and a fresh copy of approved
+    // events don't depend on each other, so ask for all three at once
+    // instead of one after another.
+    const [, r] = await Promise.all([ loadDiscardedIds(), driveFetch('getCalendarEvents'), loadApprovedEvents() ]);
     if(r.ok && r.events){
-      // Fresh copy of approved events first, so nothing saved below
-      // overwrites changes made since this page loaded.
-      await loadApprovedEvents();
       await applyCalendarBackfill(r.backfill || []);
       calendarChanges = r.changes || [];
       renderCalendarChanges();
