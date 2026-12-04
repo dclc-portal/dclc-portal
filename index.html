@@ -5113,6 +5113,9 @@ function renderPendingEvents(){
   const list = document.getElementById('pendingList');
   const badge = document.getElementById('pendingBadge');
   if(!list) return;
+  // Rows approved/discarded one at a time are only marked _gone (their row is
+  // removed but the list isn't renumbered); a full re-render drops them here.
+  pendingEvents = pendingEvents.filter(e=>!e._gone);
   badge.textContent = pendingEvents.length;
 
   // Every pending event starts with its one calendar-detected date
@@ -5130,7 +5133,7 @@ function renderPendingEvents(){
     const levelBadge = e.source==='HS'
       ? `<span style="font-size:11px;padding:1px 6px;border-radius:20px;background:#EEEDFE;color:#534AB7;font-weight:700">HS</span>`
       : `<span style="font-size:11px;padding:1px 6px;border-radius:20px;background:#E1F5EE;color:#0F6E56;font-weight:700">MS</span>`;
-    return `<div id="pending_row_${i}" style="padding:10px 14px;border:1px solid #EF9F2780;border-radius:10px;background:#fdf9f3;margin-bottom:8px">
+    return `<div id="pending_row_${i}" data-eid="${escapeHtmlLite(String(e.id))}" style="padding:10px 14px;border:1px solid #EF9F2780;border-radius:10px;background:#fdf9f3;margin-bottom:8px">
       <div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">
         <div style="flex:1">
           <div style="font-size:13px;font-weight:700;margin-bottom:3px">${e.title}</div>
@@ -5190,7 +5193,7 @@ function renderPendingEvents(){
       </div>
     </div>`;
   }).join('');
-  pendingEvents.forEach((e,i)=>peValidate(i));
+  pendingEvents.forEach((e,i)=>{ if(!e._gone) peValidate(i); });
 }
 
 // ── Approval checks: course picked from the list, at least one period,
@@ -5329,6 +5332,8 @@ function getMatchingStudentIds(teacher, course, periods){
 
 async function approveEvent(idx){
   const e = pendingEvents[idx];
+  const prow = document.getElementById('pending_row_'+idx);
+  if(!e || e._gone || !prow || prow.dataset.eid !== String(e.id)){ renderPendingEvents(); alert('The pending list changed since it was drawn. It has been refreshed — please approve again.'); return; }
   const chk = peValidate(idx);
   if(!chk.ok) return;
   const teacher = document.getElementById('pe_teacher_'+idx)?.value||'';
@@ -5369,9 +5374,12 @@ async function approveEvent(idx){
     });
   });
 
-  pendingEvents.splice(idx,1);
+  // Don't renumber the list while the save is running — every other row's
+  // boxes are numbered by position, so a shift would mix up rows.
+  e._gone = true;
+  const row = document.getElementById('pending_row_'+idx); if(row) row.remove();
+  const badge = document.getElementById('pendingBadge'); if(badge) badge.textContent = pendingEvents.filter(x=>!x._gone).length;
   await saveCalendarEvents();
-  renderPendingEvents();
   renderApprovedEvents();
 }
 
@@ -5407,6 +5415,7 @@ async function restoreDiscarded(id){
   const keys = e.discardedKeys || [id];
   discardedEventIds = discardedEventIds.filter(x=>!keys.includes(x));
   discardedUpcoming = discardedUpcoming.filter(x=>x.id!==id);
+  e._gone = false;
   pendingEvents.push(e);
   pendingEvents.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   renderPendingEvents(); renderDiscardedEvents();
@@ -5421,12 +5430,14 @@ async function discardEvent(idx){
     discardedEventIds.push(e.id);
   }
   discardedUpcoming.push(e); discardedUpcoming.sort((a,b)=>String(a.date).localeCompare(String(b.date))); renderDiscardedEvents();
-  pendingEvents.splice(idx,1);
-  // Remove just this row from DOM without re-rendering the whole list
+  // Mark it gone instead of removing it from the list: the other rows'
+  // boxes are numbered by position, and renumbering here is what mixed up
+  // course/teacher/period on "Approve all" (Nov 30 and Dec 3).
+  e._gone = true;
   const row = document.getElementById('pending_row_'+idx);
   if(row) row.remove();
   const badge = document.getElementById('pendingBadge');
-  if(badge) badge.textContent = pendingEvents.length;
+  if(badge) badge.textContent = pendingEvents.filter(x=>!x._gone).length;
   try{ 
     await drivePost({ action:'saveDiscardedEvents', ids:discardedEventIds });
   } catch(err){ console.warn('Discard save error:', err); }
@@ -5644,12 +5655,15 @@ function updateCourseDropdown(idx){
 }
 
 async function approveAll(){
-  if(!pendingEvents.length){ alert('No pending events to approve.'); return; }
-  const okIdx = pendingEvents.map((e,i)=>i).filter(i=>peValidate(i).ok);
-  const skipped = pendingEvents.length - okIdx.length;
+  if(!pendingEvents.some(e=>!e._gone)){ alert('No pending events to approve.'); return; }
+  // Safety check: every row on screen must belong to the event at its position
+  const misaligned = pendingEvents.some((e,i)=>{ if(e._gone) return false; const row = document.getElementById('pending_row_'+i); return !row || row.dataset.eid !== String(e.id); });
+  if(misaligned){ renderPendingEvents(); alert('The pending list changed since it was drawn. It has been refreshed — check the rows and click Approve all again.'); return; }
+  const okIdx = pendingEvents.map((e,i)=>i).filter(i=>!pendingEvents[i]._gone && peValidate(i).ok);
+  const skipped = pendingEvents.filter(e=>!e._gone).length - okIdx.length;
   if(!okIdx.length){ alert('None of these are ready yet — each one needs a teacher, a course from the list, and at least one period.'); return; }
   if(!confirm(`Approve ${okIdx.length} pending event${okIdx.length!==1?'s':''}?`+(skipped?`\n\n${skipped} still need${skipped===1?'s':''} a course or period and will stay in the list.`:''))) return;
-  const keep = pendingEvents.filter((e,i)=>okIdx.indexOf(i)===-1);
+  const keep = pendingEvents.filter((e,i)=>!e._gone && okIdx.indexOf(i)===-1);
   pendingEvents.forEach(function(e, i) {
     if(okIdx.indexOf(i)===-1) return;
     const teacher = document.getElementById('pe_teacher_'+i)?.value || e.parsedTeacher || '';
