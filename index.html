@@ -245,6 +245,13 @@ body.principal-mode [onclick^="openAccess"], body.principal-mode [onclick^="open
 body.principal-mode [onclick^="voidSession"], body.principal-mode [onclick^="showUploadForm"], body.principal-mode [onclick^="loadCalendarEvents"],
 body.principal-mode [onclick^="setStudentActive"], body.principal-mode [onclick^="recomputeAllMatches"], body.principal-mode [onclick^="hubToggle"]
 { display:none !important; }
+/* Testing Center Assistant: Testing Calendar + Testing Summary only (everything on those pages).
+   No student list, no student pages, no other header pages. */
+body.testing-mode .sidebar{ display:none !important }
+body.testing-mode .main-layout{ grid-template-columns:1fr !important }
+body.testing-mode .header-actions .btn:not(.keep-testing),
+body.testing-mode [onclick^="selectStudent"]
+{ display:none !important; }
 /* Teacher: own students only, read-only, no internal sections */
 body.teacher-mode .adm-only, body.teacher-mode .header-actions .btn:not(.keep-teacher), body.teacher-mode .filter-row .pill[onclick*="'inactive'"]
 { display:none !important; }
@@ -278,11 +285,11 @@ body.principal-mode [id^="docKeyword_"]{ pointer-events:none !important; opacity
       <span id="syncPill" class="sync-pill sync-ok" onclick="syncAll()" title="Click to sync with Google Drive"><i class="ti ti-refresh"></i> <span id="syncTxt">Sync Drive</span></span>
       <div id="principalBadge" style="display:none;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:20px;background:#EEEDFE;color:#534AB7;border:1px solid #A89EF580"><i class="ti ti-shield"></i> Administrator view</div>
       <span class="user-pill" id="userPill" style="display:none"></span>
-      <button class="btn keep-teacher" onclick="signOut()" title="Sign out"><i class="ti ti-logout"></i> Sign out</button>
+      <button class="btn keep-teacher keep-testing" onclick="signOut()" title="Sign out"><i class="ti ti-logout"></i> Sign out</button>
       <a class="btn" id="elemPortalBtn" href="https://dclc-portal.github.io/dclc-elementary/" target="_blank" rel="noopener" style="text-decoration:none;background:#E1F5EE;color:#0F6E56;border-color:#0F6E5640" title="Open the Elementary Portal in a new tab"><i class="ti ti-school"></i> Elementary portal</a>
       <button class="btn" onclick="openStats()"><i class="ti ti-chart-bar"></i> Overview</button>
-      <button class="btn" onclick="openCalendar()"><i class="ti ti-calendar"></i> Testing calendar</button>
-      <button class="btn" onclick="openTestingSummary()"><i class="ti ti-clipboard-list"></i> Testing summary</button>
+      <button class="btn keep-testing" onclick="openCalendar()"><i class="ti ti-calendar"></i> Testing calendar</button>
+      <button class="btn keep-testing" onclick="openTestingSummary()"><i class="ti ti-clipboard-list"></i> Testing summary</button>
       <button class="btn" onclick="openReports()"><i class="ti ti-chart-dots"></i> Reports</button>
       <button class="btn" onclick="showRosterImport()"><i class="ti ti-table-import"></i> Import roster</button>
       <button class="btn" onclick="showScheduleImport()"><i class="ti ti-calendar-event"></i> Import schedules</button>
@@ -706,6 +713,7 @@ const isAdmin = () => !!currentUser && currentUser.role==='admin';
 const isInterventionist = () => !!currentUser && currentUser.role==='interventionist';
 const isTeacherRole = () => !!currentUser && (currentUser.role==='teacher' || currentUser.role==='counselor');   // limited, read-only views
 const canDocument = () => isAdmin() || isInterventionist();
+const isTesting = () => !!currentUser && currentUser.role==='testing';   // Testing Center Assistant: Testing Calendar + Testing Summary only
 
 function loadSession(){
   try{ const raw=sessionStorage.getItem('dclc_session'); if(!raw) return false;
@@ -716,7 +724,8 @@ function saveSession(){ try{ sessionStorage.setItem('dclc_session', JSON.stringi
 
 function applyRole(){
   const b=document.body;
-  b.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode');
+  b.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode','testing-mode');
+  if(isTesting()) b.classList.add('testing-mode');
   isPrincipal = !!currentUser && (currentUser.role==='leadership' || currentUser.role==='teacher' || currentUser.role==='counselor');
   if(isPrincipal) b.classList.add('principal-mode');
   if(currentUser && currentUser.role==='leadership') b.classList.add('lead-mode');
@@ -738,7 +747,7 @@ async function signOut(expired){
   try{ if(sessionToken && !expired) fetch(scriptUrl||PORTAL_SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'logout',token:sessionToken})}); }catch(e){}
   sessionToken=''; currentUser=null; students=[]; calendarEvents=[];
   try{ sessionStorage.removeItem('dclc_session'); localStorage.removeItem('dclc_students'); }catch(e){}
-  document.body.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode');
+  document.body.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode','testing-mode');
   const g=document.getElementById('loginGate'); if(g) g.style.display='flex';
   const err=document.getElementById('loginError');
   if(err){ err.style.display=expired?'block':'none'; err.textContent=expired?'Your sign-in expired. Please sign in again.':'That code did not work.'; }
@@ -755,6 +764,7 @@ function init(){
   if(isTeacherRole()) document.getElementById('mainContent').innerHTML =
     `<div class="card" style="text-align:center;padding:30px"><div style="font-size:17px;font-weight:700;color:var(--navy);margin-bottom:6px">Welcome, ${escapeHtmlLite(currentUser.name)}</div>
      <div style="font-size:13px;color:var(--text2)">${currentUser.role==='counselor'?'DCLC students in your grades':'Your DCLC students'} are listed on the left. Choose a student to see their accommodations, diagnosis, NWEA scores, progress and upcoming tests.</div></div>`;
+  if(isTesting()) openTestingSummary();
   // Try sync with increasing delays
   setTimeout(function(){ syncAll(); }, 500);
   setTimeout(function(){ if(!students.length) syncAll(); }, 2000);
@@ -793,7 +803,7 @@ async function syncAll(){
       saveLocal();
     }
     // Pull grade history
-    const gr = await driveFetch('getGrades');
+    const gr = isTesting() ? {} : await driveFetch('getGrades');
     if(gr.ok && gr.gradeMap){
       students.forEach(s=>{
         const hist = gr.gradeMap[s.name];
@@ -810,6 +820,7 @@ async function syncAll(){
     setSyncState('ok','Synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
     renderList();
     if(currentId) selectStudent(currentId);
+    if(isTesting() && document.getElementById('prepResults')) buildPrepView();
   } catch(e){
     console.error('Sync error:', e);
     setSyncState('err','Sync failed — click to retry');
@@ -900,6 +911,7 @@ function setStudentActive(id, makeActive){
 
 // ── SELECT & RENDER ────────────────────────────────────────────
 function selectStudent(id){
+  if(isTesting()) return;   // Testing Center Assistant never opens a student's page
   currentId=id; renderList();
   const s=students.find(x=>x.id===id); if(!s)return;
   const c=av(students.indexOf(s));
@@ -1440,6 +1452,7 @@ function doUpload(sid){
 
 // ── ACCESS & ROLES (DCLC admin) ───────────────────────────────────
 const ROLE_INFO={ admin:{label:'DCLC Admin',bg:'#2E4057',fg:'#fff'}, interventionist:{label:'Interventionist',bg:'#E1F5EE',fg:'#0F6E56'},
+  testing:{label:'Testing Center Assistant',bg:'#E6F1FB',fg:'#185FA5'},
   leadership:{label:'School Leadership · view only',bg:'#EEEDFE',fg:'#534AB7'}, counselor:{label:'Counselor · view only',bg:'#FAEEDA',fg:'#854F0B'},
   teacher:{label:'Teacher',bg:'#F1EFE8',fg:'#555'} };
 let accessUsers=[];
