@@ -745,7 +745,7 @@ function authFailed(r){
 
 async function signOut(expired){
   try{ if(sessionToken && !expired) fetch(scriptUrl||PORTAL_SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'logout',token:sessionToken})}); }catch(e){}
-  sessionToken=''; currentUser=null; students=[]; calendarEvents=[];
+  sessionToken=''; currentUser=null; students=[]; calendarEvents=[]; calPageNode=null; pendingEvents=[];
   try{ sessionStorage.removeItem('dclc_session'); localStorage.removeItem('dclc_students'); }catch(e){}
   document.body.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode','testing-mode');
   const g=document.getElementById('loginGate'); if(g) g.style.display='flex';
@@ -816,7 +816,7 @@ async function syncAll(){
       });
       saveLocal();
     }
-    try{ const ae = await driveFetch('getApprovedEvents'); if(ae && ae.ok) calendarEvents = ae.events || []; }catch(e){}
+    try{ const ae = await driveFetch('getApprovedEvents'); if(ae && ae.ok){ calendarEvents = ae.events || []; calApprovedAt = Date.now(); } }catch(e){}
     setSyncState('ok','Synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
     renderList();
     if(currentId) selectStudent(currentId);
@@ -3428,14 +3428,30 @@ function switchTSTab(tab){
   if(tab===2) buildPrepView();
 }
 
+let prepRefreshing = false;
 async function buildPrepView(){
   const el = document.getElementById('prepResults');
   if(!el) return;
-  el.innerHTML='<div style="color:var(--text3);font-size:13px">Loading...</div>';
-
   let events = [];
   try{
-    const r = await driveFetch('getApprovedEvents');
+    // Use the approved tests already loaded (the sync and the Testing Calendar
+    // load them) so this page draws instantly. If they're more than a minute
+    // old, draw now anyway and refresh from Drive in the background.
+    let r;
+    if(calendarEvents.length){
+      r = { events: calendarEvents };
+      if(Date.now() - calApprovedAt > 60000 && !prepRefreshing){
+        prepRefreshing = true;
+        driveFetch('getApprovedEvents').then(x=>{
+          prepRefreshing = false;
+          if(x && x.ok && x.events){ calendarEvents = x.events; calApprovedAt = Date.now(); if(document.getElementById('prepResults')) buildPrepView(); }
+        }).catch(()=>{ prepRefreshing = false; });
+      }
+    } else {
+      el.innerHTML='<div style="color:var(--text3);font-size:13px">Loading...</div>';
+      r = await driveFetch('getApprovedEvents');
+      if(r && r.ok) calApprovedAt = Date.now();
+    }
     // Populate the SAME shared array that toggleAttendance/toggleAccommUsed/etc. save into,
     // so those functions can always find the event regardless of which tab was opened first.
     calendarEvents = r.events || [];
@@ -4851,9 +4867,25 @@ async function loadAccommodationUsage(s){
 }
 
 
+// The Testing Calendar page is built once and kept. Leaving it and coming
+// back puts the same page back — pending rows (and anything typed into
+// them), filters and the approved list stay as they were. The approved list
+// is redrawn from what's already loaded and quietly refreshed from Drive
+// only if it's more than a minute old.
+let calPageNode = null, calPageUser = '', calApprovedAt = 0;
 function openCalendar(){
   currentId=null; renderList();
-  document.getElementById('mainContent').innerHTML=`
+  const mc = document.getElementById('mainContent');
+  const who = currentUser ? String(currentUser.id||currentUser.name) : '';
+  if(calPageNode && calPageUser===who){
+    mc.innerHTML=''; mc.appendChild(calPageNode);
+    renderApprovedEvents();
+    if(Date.now()-calApprovedAt > 60000) loadApprovedEvents();
+    return;
+  }
+  calPageNode = document.createElement('div'); calPageUser = who;
+  mc.innerHTML=''; mc.appendChild(calPageNode);
+  calPageNode.innerHTML=`
     <div style="margin-bottom:14px">
       <div style="font-size:17px;font-weight:700;color:var(--navy);margin-bottom:3px">Testing Calendar</div>
       <div style="font-size:13px;color:var(--text2)">Review events from the HS and MS testing calendars, approve them for students to see.</div>
@@ -4929,7 +4961,10 @@ function openCalendar(){
       </div>
     </div>`;
 
-  loadApprovedEvents();
+  // Show what's already loaded right away; only go back to Drive if it's
+  // more than a minute old
+  if(calendarEvents.length) renderApprovedEvents();
+  if(!calendarEvents.length || Date.now()-calApprovedAt > 60000) loadApprovedEvents();
   loadDiscardedIds();
 }
 
@@ -5460,7 +5495,7 @@ async function loadApprovedEvents(){
   try{
     const r = await driveFetch('getApprovedEvents');
     if(r.ok && r.events){
-      calendarEvents = r.events;
+      calendarEvents = r.events; calApprovedAt = Date.now();
       renderApprovedEvents();
     }
   } catch(e){}
