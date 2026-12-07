@@ -745,7 +745,7 @@ function authFailed(r){
 
 async function signOut(expired){
   try{ if(sessionToken && !expired) fetch(scriptUrl||PORTAL_SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'logout',token:sessionToken})}); }catch(e){}
-  sessionToken=''; currentUser=null; students=[]; calendarEvents=[]; calPageNode=null; pendingEvents=[];
+  sessionToken=''; currentUser=null; students=[]; calendarEvents=[]; calPageNode=null; tsPageNode=null; pendingEvents=[];
   try{ sessionStorage.removeItem('dclc_session'); localStorage.removeItem('dclc_students'); }catch(e){}
   document.body.classList.remove('principal-mode','interv-mode','teacher-mode','lead-mode','testing-mode');
   const g=document.getElementById('loginGate'); if(g) g.style.display='flex';
@@ -821,6 +821,8 @@ async function syncAll(){
     renderList();
     if(currentId) selectStudent(currentId);
     if(isTesting() && document.getElementById('prepResults')) buildPrepView();
+    // Student list may have changed — rebuild the Testing Summary page next time it's opened
+    if(tsPageNode && !document.body.contains(tsPageNode)) tsPageNode = null;
   } catch(e){
     console.error('Sync error:', e);
     setSyncState('err','Sync failed — click to retry');
@@ -3265,12 +3267,27 @@ function applySchedule(){
 }
 
 // ── TESTING SUMMARY ───────────────────────────────────────────
+// Like the Testing Calendar, the Testing Summary page is built once and kept:
+// coming back shows it as you left it, and the prep list is only redrawn if
+// the tests changed in the meantime.
+let tsPageNode = null, tsPageUser = '';
 function openTestingSummary(){
   currentId=null; renderList();
+  const mc = document.getElementById('mainContent');
+  const who = currentUser ? String(currentUser.id||currentUser.name) : '';
+  if(tsPageNode && tsPageUser===who){
+    mc.innerHTML=''; mc.appendChild(tsPageNode);
+    const prepShown = document.getElementById('tsPanel2') && document.getElementById('tsPanel2').style.display !== 'none';
+    if(prepShown && prepSig() !== prepBuiltSig) buildPrepView();
+    else if(prepShown) hubAfterPrepRender();
+    return;
+  }
 
   const allTeachers = [...new Set(students.flatMap(s=>s.teacherList||[]))].sort();
 
-  document.getElementById('mainContent').innerHTML=`
+  tsPageNode = document.createElement('div'); tsPageUser = who;
+  mc.innerHTML=''; mc.appendChild(tsPageNode);
+  tsPageNode.innerHTML=`
     <div style="margin-bottom:14px">
       <div style="font-size:17px;font-weight:700;color:var(--navy);margin-bottom:3px">Testing Summary</div>
       <div style="font-size:13px;color:var(--text2)">Accommodation summary and testing center prep view.</div>
@@ -3425,10 +3442,19 @@ function switchTSTab(tab){
   document.getElementById('tsTab2').style.cssText = tab===2
     ? 'padding:8px 18px;font-size:13px;font-weight:700;color:var(--navy);background:none;border:none;border-bottom:2px solid var(--navy);margin-bottom:-2px;cursor:pointer;font-family:Arial'
     : 'padding:8px 18px;font-size:13px;color:var(--text2);background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-2px;cursor:pointer;font-family:Arial';
-  if(tab===2) buildPrepView();
+  // Only redraw the prep list if the tests changed since it was drawn —
+  // otherwise just show it again exactly as it was (open panels, scroll, etc.)
+  if(tab===2 && prepSig() !== prepBuiltSig) buildPrepView();
 }
 
 let prepRefreshing = false;
+let prepBuiltSig = '';
+// A fingerprint of the approved tests + students, so the prep list is only
+// redrawn when something actually changed.
+// (Also changes every 10 minutes so "today" and the current-period highlight stay right.)
+function prepSig(){
+  try{ return Math.floor(Date.now()/600000) + '|' + students.length + '|' + JSON.stringify(calendarEvents); }catch(e){ return String(Date.now()); }
+}
 async function buildPrepView(){
   const el = document.getElementById('prepResults');
   if(!el) return;
@@ -3444,7 +3470,12 @@ async function buildPrepView(){
         prepRefreshing = true;
         driveFetch('getApprovedEvents').then(x=>{
           prepRefreshing = false;
-          if(x && x.ok && x.events){ calendarEvents = x.events; calApprovedAt = Date.now(); if(document.getElementById('prepResults')) buildPrepView(); }
+          if(x && x.ok && x.events){
+            const before = prepSig();
+            calendarEvents = x.events; calApprovedAt = Date.now();
+            // Redraw only if something changed on Drive (e.g. someone else approved a test)
+            if(prepSig() !== before && document.getElementById('prepResults')) buildPrepView();
+          }
         }).catch(()=>{ prepRefreshing = false; });
       }
     } else {
@@ -3455,6 +3486,7 @@ async function buildPrepView(){
     // Populate the SAME shared array that toggleAttendance/toggleAccommUsed/etc. save into,
     // so those functions can always find the event regardless of which tab was opened first.
     calendarEvents = r.events || [];
+    prepBuiltSig = prepSig();
     const todayCut = new Date(new Date().setHours(0,0,0,0));
     const fiveDaysCut = new Date(todayCut); fiveDaysCut.setDate(fiveDaysCut.getDate()+5);
     events = calendarEvents.filter(e=>{
