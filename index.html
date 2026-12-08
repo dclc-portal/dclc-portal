@@ -6079,8 +6079,23 @@ function feBlock(date, slot){
   });
   return rows.sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name));
 }
+// Students who have an approved or hand-entered exemption for a block (kept for the record, not counted in rooms).
+function feExemptList(date, slot){
+  const out = [];
+  feRoster().forEach(n=>{
+    const grade = parseInt(STUDENT_SCHEDULES[n].grade,10);
+    feExamsFor(n).forEach(e=>{
+      if(e.type!=='dclc' || e.date!==date || e.slot!==slot) return;
+      const how = feExempt(n,e.period); if(!how) return;
+      let why = 'paper pass';
+      if(how==='approved'){ const r=FE.reqs[n]; const c=r&&(r.classes||[]).find(x=>x.pass&&String(x.period)===String(e.period)); why = c&&c.pass==='trueblue' ? 'True Blue pass' : c&&c.pass==='goodbehavior' ? 'Good Behavior pass' : 'approved'; }
+      out.push({name:n, grade, course:e.course, why});
+    });
+  });
+  return out.sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name));
+}
 function feBlocksForDay(date){
-  return ['B1','B2','PM'].map(slot=>({date,slot,rows:feBlock(date,slot)})).filter(b=>b.rows.length);
+  return ['B1','B2','PM'].map(slot=>({date,slot,rows:feBlock(date,slot)})).filter(b=>b.rows.length||feExemptList(b.date,b.slot).length);
 }
 function feProctor(roomId, date, slot){
   const k = roomId+'|'+date+'|'+slot;
@@ -6237,7 +6252,7 @@ function feViewSubs(){
 function feViewRooms(){
   const dayPills = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+FE_DAYLIST.map(d=>pill(d[2],'day',{d:d[0]},FE.day===d[0])).join('')+'</div>';
   const blocks = feBlocksForDay(FE.day);
-  let h = '<div class="card">'+dayPills+'<div style="font-size:12px;color:var(--text2)">Students are placed in their grade’s room. If a room is over '+FE.plan.cap+', use Auto-balance or move students by hand. Approved exemptions are already removed.</div></div>';
+  let h = '<div class="card">'+dayPills+'<div style="font-size:12px;color:var(--text2)">Students are placed in their grade’s room. If a room is over '+FE.plan.cap+', use Auto-balance or move students by hand. Approved exemptions are taken out of the counts and listed, crossed out, under each block.</div></div>';
   if(!blocks.length) return h + '<div class="card" style="color:var(--text3);font-size:13px">No DCLC exams on this day.</div>';
   blocks.forEach(b=>{
     const st = feBlockStats(b);
@@ -6251,9 +6266,14 @@ function feViewRooms(){
           '<div style="font-size:11px;color:var(--text2);margin-bottom:6px">Proctor: '+esc(feProctor(id,b.date,b.slot)||'—')+'</div>' +
           list.map(r=>'<div style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 0;border-top:1px solid var(--border)"><span style="flex:1">'+esc(r.name)+(r.pend?' <span title="Exam pass waiting for review" style="color:#854F0B">⏳</span>':'')+'<div style="font-size:10px;color:var(--text3)">gr '+r.grade+' · '+esc(r.course)+(r.teacher?' · '+esc(r.teacher):'')+'</div></span>' +
             '<select data-fchange="move" data-n="'+esc(r.name)+'" data-b="'+b.date+'|'+b.slot+'" style="font-size:11px;padding:2px;border:1px solid var(--border2);border-radius:4px;max-width:90px">'+FE.plan.rooms.map(x=>'<option value="'+x.id+'"'+(x.id===r.room?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></div>').join('') + '</div>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' + feExemptHtml(b) + '</div>';
   });
   return h;
+}
+function feExemptHtml(b){
+  const ex = feExemptList(b.date, b.slot); if(!ex.length) return '';
+  return '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border2);font-size:12px;color:var(--text3)"><b style="color:var(--text2)">Exempt, not testing ('+ex.length+'):</b> ' +
+    ex.map(x=>'<span style="display:inline-block;margin:2px 10px 2px 0;text-decoration:line-through" title="'+esc(x.course)+' · '+esc(x.why)+'">'+esc(x.name)+'</span><span style="font-size:10px;margin-right:10px">'+esc(x.course)+' · '+esc(x.why)+'</span>').join('') + '</div>';
 }
 function feBalance(date, slot){
   const cap = FE.plan.cap, b = feBlock(date, slot), ok = date+'|'+slot;
@@ -6339,13 +6359,17 @@ function feBlockTable(rows, b){
   return '<table><tr><th>Student</th><th>Gr</th><th>Class</th><th>Starts</th><th>Ends (1.5×)</th><th>Here</th><th>Notes</th></tr>' +
     rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.grade+'</td><td>'+esc(r.course)+(r.teacher?' <span style="color:#777">('+esc(r.teacher)+')</span>':'')+'</td><td>'+FE_SLOTS[b.slot].time+'</td><td>'+fmtTime(end)+'</td><td><span class="box"></span></td><td></td></tr>').join('') + '</table>';
 }
+function feExemptPrint(b){
+  const ex = feExemptList(b.date,b.slot); if(!ex.length) return '';
+  return '<div class="note"><b>Exempt, not testing:</b> '+ex.map(x=>esc(x.name)+' ('+esc(x.course)+', '+esc(x.why)+')').join('; ')+'</div>';
+}
 function fePrint(roster){
   const days = FE.printDay==='all' ? FE_DAYLIST.map(d=>d[0]) : [FE.printDay];
   let pages = '';
   days.forEach(date=>{
     const blocks = feBlocksForDay(date); if(!blocks.length) return;
     if(roster){
-      pages += '<div class="pg"><h1>Daily roster — '+esc(feDayLabel(date))+'</h1>' + blocks.map(b=>'<h2>'+FE_SLOTS[b.slot].time+'</h2>'+feBlockTable(b.rows.slice().sort((x,y)=>FE.plan.rooms.findIndex(r=>r.id===x.room)-FE.plan.rooms.findIndex(r=>r.id===y.room)||x.name.localeCompare(y.name)).map(r=>Object.assign({},r,{course:r.course+' — '+feRoomName(r.room)})), b)).join('') + '</div>';
+      pages += '<div class="pg"><h1>Daily roster — '+esc(feDayLabel(date))+'</h1>' + blocks.map(b=>'<h2>'+FE_SLOTS[b.slot].time+'</h2>'+feBlockTable(b.rows.slice().sort((x,y)=>FE.plan.rooms.findIndex(r=>r.id===x.room)-FE.plan.rooms.findIndex(r=>r.id===y.room)||x.name.localeCompare(y.name)).map(r=>Object.assign({},r,{course:r.course+' — '+feRoomName(r.room)})), b)+feExemptPrint(b)).join('') + '</div>';
       return;
     }
     const ids = {}; blocks.forEach(b=>b.rows.forEach(r=>ids[r.room]=1));
@@ -6410,6 +6434,7 @@ window.feInit = function(){
 // For tests
 window._FE = { get state(){ return FE; }, exams: feExamsFor, block: feBlock, balance: feBalance, issues: feAllIssues, render: feRender, load: feLoad, decide: feDecide, print: fePrint, blocksForDay: feBlocksForDay, roster: feRoster };
 })();
+
 </script>
 </body>
 </html>
