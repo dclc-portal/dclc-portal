@@ -6212,14 +6212,14 @@ function feViewSubs(){
       const s = c.status||'pending';
       const col = s==='approved'?'#0F6E56':s==='denied'?'#A32D2D':'#854F0B';
       return '<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px">'+esc(c.course)+' <span style="color:var(--text3)">P'+esc(c.period)+'</span></td>' +
-        '<td style="padding:5px 6px">'+esc(c.q1)+' / '+esc(c.q2)+'</td><td style="padding:5px 6px">'+esc(c.absences)+'</td>' +
+        '<td style="padding:5px 6px">'+esc(c.q1)+' / '+esc(c.q2)+'</td>'+
         '<td style="padding:5px 6px;'+(c.borderline?'color:#854F0B;font-weight:700':'')+'">'+esc(c.avg)+(c.borderline?' (close)':'')+'</td>' +
         '<td style="padding:5px 6px">'+(c.pass==='trueblue'?'True Blue':'Good Behavior')+'</td>' +
         '<td style="padding:5px 6px;color:'+col+';font-weight:700">'+(s==='denied'?'not approved':s)+'</td>' +
         '<td style="padding:5px 6px;white-space:nowrap"><button class="btn btn-sm btn-green" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="approved">Approve</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="denied">Deny</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="pending">Reset</button></td></tr>';
     }).join('');
     return '<div class="card" style="padding:10px 14px"><div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:4px">'+esc(n)+' <span style="font-weight:400;color:var(--text3)">· grade '+parseInt(STUDENT_SCHEDULES[n].grade,10)+' · submitted '+(r.submitted?new Date(r.submitted).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'')+'</span></div>' +
-      (rows ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--text3);font-size:10px;text-align:left"><td>CLASS</td><td>Q1 / Q2</td><td>ABS</td><td>AVG</td><td>PASS</td><td>STATUS</td><td></td></tr>'+rows+'</table>' : '<div style="font-size:12px;color:var(--text3)">No exam pass requested.</div>') + '</div>';
+      (rows ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--text3);font-size:10px;text-align:left"><td>CLASS</td><td>Q1 / Q2</td><td>AVG</td><td>PASS</td><td>STATUS</td><td></td></tr>'+rows+'</table>' : '<div style="font-size:12px;color:var(--text3)">No exam pass requested.</div>') + '</div>';
   }).join('');
   h += cards || '<div class="card" style="color:var(--text3);font-size:13px">Nothing here yet.</div>';
 
