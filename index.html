@@ -6161,8 +6161,8 @@ async function feDecide(name, key, status){
   const prev = c.status; c.status = status; feRender();
   try{
     const r = await drivePost({action:'examDecide', student:name, key, status});
-    if(!r || !r.ok) throw new Error('fail');
-  }catch(e){ c.status = prev; feRender(); alert('Could not save that decision. Nothing was changed.'); }
+    if(!r || !r.ok) throw new Error((r && (r.error||r.message)) || 'No answer from the portal backend');
+  }catch(e){ c.status = prev; feRender(); alert('Could not save that decision for '+name+' ('+c.course+'). Nothing was changed.\n\nReason: '+(e && e.message ? e.message : e)+'\n\nClick Refresh and try again.'); }
 }
 
 // ── Rendering ──
