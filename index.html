@@ -5985,8 +5985,9 @@ const FE_RX = {
   noExam: /learning lab|learning center|\blab\b|late arrival|early dismissal|early release|^\s*athletics\s*(\/\s*off[\s-]*season)?\s*$|off[\s-]*season/i,
   dual: /dual/i,
   dualD: /[-\u2013]\s*D\b/,
-  bible: /bible/i,
+  bible: /bible|apologetics/i,
   language: /spanish|sign language|\basl\b/i,
+  force: /^\s*speech\s*$|\bap\b.*\b(human|business)\b/i,
   elective: /wellness|theat|\bart\b|desktop|athletic|\bap\b|online|\bband\b|\bdance\b|keyboard|stem class|bus comp|photograph|costume|music tech|journalism|college readiness|\bcna\b|\bspeech\b|\bdebate\b|yearbook|choir|orchestra|drama|film|robotics|culinary|ceramic|engineering/i,
 };
 const FE_DAYS = {
@@ -6021,6 +6022,7 @@ function feClassify(course){
   if(FE_RX.bible.test(c)) return 'bible';
   if(FE_RX.language.test(c)) return 'language';
   if(FE_RX.dual.test(c) || FE_RX.dualD.test(c)) return 'dual';
+  if(FE_RX.force.test(c)) return 'dclc';
   if(FE_RX.elective.test(c)) return 'elective';
   return 'dclc';
 }
@@ -6074,7 +6076,7 @@ function feBlock(date, slot){
       if(feExempt(n,e.period)) return;
       const ok = date+'|'+slot;
       const room = FE.plan.overrides[n+'|'+ok] || feDefaultRoom(grade);
-      rows.push({name:n, grade, course:e.course, teacher:e.teacher, period:e.period, room, pend:feReqStatus(n,e.period)==='pending'});
+      rows.push({name:n, grade, course:e.course, teacher:e.teacher, period:e.period, room, ckey:e.teacher+'|'+e.course+'|'+(grade<=8?grade:0), pend:feReqStatus(n,e.period)==='pending'});
     });
   });
   return rows.sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name));
@@ -6176,7 +6178,7 @@ function feShell(){
     '<button class="btn btn-sm" style="margin-left:auto" data-fa="reload"><i class="ti ti-refresh"></i> Refresh</button></div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
       pill('Submissions','view',{v:'subs'},FE.view==='subs') + pill('Rooms &amp; rosters','view',{v:'rooms'},FE.view==='rooms') +
-      pill('Proctors','view',{v:'proc'},FE.view==='proc') + pill('Setup','view',{v:'setup'},FE.view==='setup') + pill('Print','view',{v:'print'},FE.view==='print') +
+      pill('Proctors','view',{v:'proc'},FE.view==='proc') + pill('Exam materials','view',{v:'mat'},FE.view==='mat') + pill('Setup','view',{v:'setup'},FE.view==='setup') + pill('Print','view',{v:'print'},FE.view==='print') +
       (issues ? '<span style="font-size:11px;color:#A32D2D;align-self:center;margin-left:6px">'+issues+' thing'+(issues===1?'':'s')+' to fix in Rooms/Proctors</span>' : '') +
     '</div></div><div id="feBody"></div>';
 }
@@ -6186,15 +6188,15 @@ function feRender(){
   if(FE.err){ root.innerHTML='<div class="card"><div class="alert" style="background:#FAECE7;color:#993C1D">'+esc(FE.err)+'</div><button class="btn btn-sm" data-fa="reload">Try again</button></div>'; return; }
   root.innerHTML = feShell();
   const body = g('feBody');
-  body.innerHTML = FE.view==='subs' ? feViewSubs() : FE.view==='rooms' ? feViewRooms() : FE.view==='proc' ? feViewProc() : FE.view==='setup' ? feViewSetup() : feViewPrint();
+  body.innerHTML = FE.view==='subs' ? feViewSubs() : FE.view==='rooms' ? feViewRooms() : FE.view==='proc' ? feViewProc() : FE.view==='mat' ? feViewMat() : FE.view==='setup' ? feViewSetup() : feViewPrint();
   // Who can change what: admin everything; Testing Center Assistant rooms/proctors (not approvals); everyone else views and prints.
   const role = (typeof currentUser!=='undefined' && currentUser) ? currentUser.role : 'admin';
   const canPlan = role==='admin' || role==='testing', canDecide = role==='admin';
   const blockPlan = !canPlan, blockDecide = !canDecide;
-  root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay') el.disabled = true; });
+  root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if((a==='decide' && blockDecide) || (blockPlan && ['balance','clearov','addroom','delroom','addman','delman'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='mdraft'||a==='msend') && blockDecide) || (blockPlan && ['balance','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
@@ -6357,7 +6359,7 @@ function feSheetCss(){ return 'body{font-family:Arial,sans-serif;color:#222;marg
 function feBlockTable(rows, b){
   const end = FE_SLOTS[b.slot].min + Math.round(FE_EXAM_MIN*FE_EXT);
   return '<table><tr><th>Student</th><th>Gr</th><th>Class</th><th>Starts</th><th>Ends (1.5×)</th><th>Here</th><th>Notes</th></tr>' +
-    rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.grade+'</td><td>'+esc(r.course)+(r.teacher?' <span style="color:#777">('+esc(r.teacher)+')</span>':'')+'</td><td>'+FE_SLOTS[b.slot].time+'</td><td>'+fmtTime(end)+'</td><td><span class="box"></span></td><td></td></tr>').join('') + '</table>';
+    rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.grade+'</td><td>'+esc(r.course)+(r.teacher?' <span style="color:#777">('+esc(r.teacher)+')</span>':'')+'</td><td>'+FE_SLOTS[b.slot].time+'</td><td>'+fmtTime(end)+'</td><td><span class="box"></span></td><td>'+esc(feFmt(r.ckey))+'</td></tr>').join('') + '</table>';
 }
 function feExemptPrint(b){
   const ex = feExemptList(b.date,b.slot); if(!ex.length) return '';
@@ -6387,13 +6389,206 @@ function fePrint(roster){
   w.document.close(); setTimeout(()=>w.print(), 400);
 }
 
+// ── Exam materials (teacher exams found in the Tests folder) ──
+const FE_MAT_DUE = 'Friday, December 11 at 3:30 PM';
+const FE_REM_SUBJ = 'Friendly reminder: Fall 26 Final for the Learning Center';
+const FE_REM_TPL = 'Hi {first},\n\nJust a friendly reminder that I have not found your Fall 26 Final in your testing folder yet for:\n\n{classes}\n\nCould you please upload each exam, plus any supplemental aids (formula charts, periodic tables, etc.), to your testing folder by '+FE_MAT_DUE+', labeled "Fall 26 Final"? Please also let me know if it is a locked Google Form or on paper, and whether you would like answers collected on a Google Form, scantron, or ZipGrade.\n\nThank you so much! Please reach out with any questions.\n\nBetsy Seabourn\nDCLC Learning Support Coordinator';
+const FE_EMAIL_FIX = { 'Keri Anne MacKay':'kamackay@dallaschristian.com' };
+const FE_FORMATS = ['Paper','Locked Google Form','Paper, answers on a Google Form','Scantron','ZipGrade'];
+function feFmt(ckey){ const m=FE.plan.mat; return (m && m.format && m.format[ckey]) || ''; }
+FE.mat = { loaded:false, loading:false, err:'', files:[], folders:[], scannedAt:'' };
+FE.rem = null;
+function feM(){ const p=FE.plan; p.mat = p.mat || {}; ['assign','confirm','marked','folderMap','reminded','emails','format'].forEach(k=>{ p.mat[k]=p.mat[k]||{}; }); return p.mat; }
+function feTParts(t){
+  let first, last; t = String(t||'').trim();
+  if(t.indexOf(',')>=0){ const p=t.split(','); last=p[0].trim(); first=p.slice(1).join(' ').trim(); }
+  else { const w=t.split(/\s+/); first=w[0]||''; last=w[w.length-1]||''; }
+  return {first, last};
+}
+function feTName(t){ t=String(t||'').trim(); if(t.indexOf(',')<0) return t; const p=feTParts(t); return (p.first+' '+p.last).trim(); }
+function feAZ(s){ return String(s||'').toLowerCase().replace(/[^a-z]/g,''); }
+function feTEmail(t){
+  const m=feM(); if(m.emails[t]) return m.emails[t];
+  if(FE_EMAIL_FIX[t]) return FE_EMAIL_FIX[t];
+  const p=feTParts(t); return (feAZ(p.first).charAt(0)+feAZ(p.last))+'@dallaschristian.com';
+}
+function feOrd(n){ n=+n; const s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
+function feClasses(){
+  const by = {};
+  feRoster().forEach(n=>{
+    const gr = parseInt(STUDENT_SCHEDULES[n].grade,10);
+    feExamsFor(n).forEach(e=>{
+      if(e.type!=='dclc' || !e.teacher) return;
+      const gk = gr<=8 ? gr : 0, key = e.teacher+'|'+e.course+'|'+gk;
+      const o = by[key] = by[key] || {key, teacher:e.teacher, course:e.course, grade:gk, students:{}, first:null};
+      o.students[n]=1;
+      const ord = e.date+'|'+FE_SLOTS[e.slot].order;
+      if(!o.first || ord<o.first.ord) o.first={ord, date:e.date, slot:e.slot};
+    });
+  });
+  return Object.keys(by).map(k=>{ const o=by[k]; o.count=Object.keys(o.students).length; o.label=o.course+(o.grade?' · '+feOrd(o.grade)+' grade':''); return o; })
+    .sort((a,b)=>a.first.ord.localeCompare(b.first.ord)||a.teacher.localeCompare(b.teacher)||a.label.localeCompare(b.label));
+}
+function feMapFolders(teachers){
+  const fn = {}; (FE.mat.folders||[]).forEach(f=>{ fn[f]=feAZ(f); });
+  const res = {}, used = {}, saved = feM().folderMap;
+  teachers.forEach(t=>{ if(saved[t] && fn[saved[t]]!==undefined){ res[t]=saved[t]; used[saved[t]]=1; } });
+  teachers.forEach(t=>{ if(res[t]) return; const p=feTParts(t), k=feAZ(p.first).charAt(0)+feAZ(p.last); const f=Object.keys(fn).find(x=>fn[x]===k && !used[x]); if(f){ res[t]=f; used[f]=1; } });
+  teachers.forEach(t=>{ if(res[t]) return; const k=feAZ(feTParts(t).last); const c=Object.keys(fn).filter(x=>fn[x]===k && !used[x]); if(c.length===1){ res[t]=c[0]; used[c[0]]=1; } });
+  return res;
+}
+const FE_SUBJ = {math:'math|algebra|geometry|calc', science:'science|physics|chem|bio|anatomy|ipc', english:'english|ela|literature', social:'social|history|geograph|govern|civics|econ', studies:'social|history|geograph|govern'};
+function feScore(file, cls){
+  const hay = (file.name+' '+file.path).toLowerCase();
+  let s = 0;
+  String(cls.course).toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2||/^\d$/.test(w)).forEach(w=>{
+    if(w==='the'||w==='and') return;
+    if(FE_SUBJ[w] ? new RegExp(FE_SUBJ[w]).test(hay) : hay.indexOf(w)>=0) s+=2;
+  });
+  if(cls.grade && new RegExp('(^|[^0-9])'+cls.grade+'(st|nd|rd|th)?([^0-9]|$)').test(hay)) s+=3;
+  return s;
+}
+// Everything the checklist needs: teachers, folders, classes, files, status.
+function feMatData(){
+  const classes = feClasses(), m = feM();
+  const teachers = []; classes.forEach(c=>{ if(teachers.indexOf(c.teacher)<0) teachers.push(c.teacher); });
+  const folderOf = feMapFolders(teachers);
+  const out = teachers.map(t=>({teacher:t, folder:folderOf[t]||'', classes:classes.filter(c=>c.teacher===t), files:[], unassigned:[]}));
+  out.forEach(T=>{
+    T.classes.forEach(c=>{ c.files=[]; });
+    const files = FE.mat.files.filter(f=>T.folder && f.folder===T.folder);
+    files.forEach(f=>{
+      let target = null;
+      const ov = m.assign[f.id];
+      if(ov==='-') return;
+      if(ov) target = T.classes.find(c=>c.key===ov) || null;
+      else if(T.classes.length===1) target = T.classes[0];
+      else {
+        const sc = T.classes.map(c=>({c, s:feScore(f,c)})).sort((a,b)=>b.s-a.s);
+        if(sc[0] && sc[0].s>0 && (!sc[1] || sc[0].s>sc[1].s)) target = sc[0].c;
+      }
+      if(target) target.files.push(f); else T.unassigned.push(f);
+      T.files.push(f);
+    });
+    T.classes.forEach(c=>{
+      const sure = c.files.filter(f=>f.tier==='match' || m.confirm[f.id]);
+      c.status = sure.length ? 'received' : m.marked[c.key] ? 'marked' : c.files.length ? 'possible' : 'missing';
+    });
+    T.done = T.classes.every(c=>c.status==='received'||c.status==='marked');
+  });
+  out.sort((a,b)=>a.classes[0].first.ord.localeCompare(b.classes[0].first.ord)||a.teacher.localeCompare(b.teacher));
+  return out;
+}
+async function feMatLoad(){
+  if(FE.mat.loading) return;
+  FE.mat.loading = true; FE.mat.err=''; feRender();
+  try{
+    const r = await driveFetch('examGetMaterials');
+    if(r && r.ok){ FE.mat.files=r.files||[]; FE.mat.folders=r.folders||[]; FE.mat.scannedAt=r.scannedAt||''; FE.mat.loaded=true; }
+    else { FE.mat.err = (r && (r.message||r.error)) ? String(r.message||r.error) : 'The Tests folder could not be read.'; if(/unknown action/i.test(FE.mat.err)) FE.mat.err='The portal backend does not have the Exam Materials update yet.'; }
+  }catch(e){ FE.mat.err='Could not reach the portal backend. Check your connection and try again.'; }
+  FE.mat.loading = false; feRender();
+}
+function feFType(f){ const m=f.mime||''; if(m==='application/vnd.google-apps.form') return 'Google Form (digital)'; if(m==='application/pdf') return 'PDF'; if(/wordprocessingml|msword/.test(m)) return 'Word'; if(m==='application/vnd.google-apps.document') return 'Google Doc'; if(/presentation/.test(m)) return 'Slides'; if(/spreadsheet|excel/.test(m)) return 'Sheet'; return 'File'; }
+function feFTags(f){ const n=f.name.toLowerCase(), t=[]; if(/zip\s*grade/.test(n)) t.push('ZipGrade'); if(/scantron/.test(n)) t.push('Scantron'); if(/\bkey\b|answer/.test(n)) t.push('Key'); if(/formula|periodic|chart|reference|aid|calculator|cheat/.test(n)) t.push('Aid'); return t; }
+function feFileHtml(f, canConfirm, sure){
+  const form = f.mime==='application/vnd.google-apps.form';
+  return '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:2px 0"><a href="'+esc(f.url)+'" target="_blank" rel="noopener" style="color:var(--navy)">'+esc(f.name)+'</a>' +
+    '<span style="font-size:10px;padding:1px 6px;border-radius:10px;background:'+(form?'#E1F5EE':'#eef1f5')+';color:'+(form?'#0F6E56':'var(--text2)')+'">'+esc(feFType(f))+'</span>' +
+    feFTags(f).map(t=>'<span style="font-size:10px;padding:1px 6px;border-radius:10px;background:#e8f0f8;color:#185FA5">'+t+'</span>').join('') +
+    (f.path ? '<span style="font-size:10px;color:var(--text3)">in '+esc(f.path)+'</span>' : '') +
+    (canConfirm && !sure ? ' <button class="btn btn-sm" data-fa="mconfirm" data-f="'+esc(f.id)+'" title="The name does not say Fall 26 Final, but this is the exam">Count it</button>' : '') + '</div>';
+}
+function feViewMat(){
+  if(FE.mat.err) return '<div class="card"><div class="alert" style="background:#FAECE7;color:#993C1D">'+esc(FE.mat.err)+'</div><button class="btn btn-sm" data-fa="mreload">Try again</button></div>';
+  if(!FE.mat.loaded){ if(!FE.mat.loading) setTimeout(feMatLoad,0); return '<div class="card" style="color:var(--text3);font-size:13px">Looking in the Tests folder…</div>'; }
+  const data = feMatData(), m = feM();
+  let rec=0, poss=0, miss=0, tdone=0;
+  data.forEach(T=>{ if(T.done) tdone++; T.classes.forEach(c=>{ if(c.status==='received'||c.status==='marked') rec++; else if(c.status==='possible') poss++; else miss++; }); });
+  const chip = (txt,bg,col)=>'<span style="font-size:12px;padding:3px 10px;border-radius:20px;background:'+bg+';color:'+col+'">'+txt+'</span>';
+  let h = '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+    chip(tdone+' of '+data.length+' teachers done','#e8f0f8','#185FA5') + chip(rec+' exams in','#E1F5EE','#0F6E56') + chip(poss+' need a look','#FAEEDA','#854F0B') + chip(miss+' not in yet','#FAECE7','#993C1D') +
+    '<span style="margin-left:auto;font-size:11px;color:var(--text3)">Checked '+(FE.mat.scannedAt?new Date(FE.mat.scannedAt).toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'}):'')+'</span>' +
+    '<button class="btn btn-sm" data-fa="mreload"><i class="ti ti-refresh"></i> Check again</button>' +
+    '<button class="btn btn-sm btn-primary" data-fa="mdraft"><i class="ti ti-mail"></i> Draft reminder emails</button></div>' +
+    '<div style="font-size:12px;color:var(--text2);margin-top:8px">A class counts as in when its teacher’s folder has a file named “Fall 26 Final” (or “Fall 2026 Final”). Files with final, exam, midterm or semester in the name but not the label show as “need a look” until you press Count it. Nothing is ever emailed until you approve it.</div></div>';
+  if(FE.rem) h += feRemHtml();
+  data.forEach(T=>{
+    const folders = FE.mat.folders.slice().sort((a,b)=>a.localeCompare(b));
+    const rem = m.reminded[T.teacher];
+    h += '<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><div style="font-size:13px;font-weight:700;color:var(--navy)">'+esc(feTName(T.teacher))+'</div>' +
+      (T.done ? '<span style="font-size:11px;color:#0F6E56;font-weight:700">✓ done</span>' : '') +
+      '<span style="font-size:11px;color:var(--text3)">'+(T.folder ? 'folder: '+esc(T.folder) : '')+'</span>' +
+      (T.folder ? '' : '<select data-fchange="mfolder" data-t="'+esc(T.teacher)+'" style="font-size:11px;padding:2px;border:1px solid #A32D2D;border-radius:4px"><option value="">Pick their folder…</option>'+folders.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('')+'</select>') +
+      (rem ? '<span style="margin-left:auto;font-size:11px;color:var(--text3)">reminded '+new Date(rem).toLocaleDateString([], {month:'short', day:'numeric'})+'</span>' : '') + '</div>';
+    T.classes.forEach(c=>{
+      const col = c.status==='received'?'#0F6E56':c.status==='marked'?'#0F6E56':c.status==='possible'?'#854F0B':'#A32D2D';
+      const lab = c.status==='received'?'In':c.status==='marked'?'Marked in':c.status==='possible'?'Need a look':'Not in yet';
+      h += '<div style="display:grid;grid-template-columns:110px 1fr;gap:8px;border-top:1px solid var(--border);padding:6px 0;font-size:12px"><div style="color:'+col+';font-weight:700">'+lab+'</div><div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline"><b>'+esc(c.label)+'</b><span style="color:var(--text3)">'+c.count+' student'+(c.count===1?'':'s')+' · first exam '+esc(feDayLabel(c.first.date).split(',')[0].slice(0,3))+' '+FE_SLOTS[c.first.slot].time+'</span>' +
+        '<select data-fchange="mfmt" data-k="'+esc(c.key)+'" style="margin-left:auto;font-size:11px;padding:2px;border:1px solid var(--border2);border-radius:4px"><option value="">Format…</option>'+FE_FORMATS.map(x=>'<option'+(m.format[c.key]===x?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>' +
+        '<label style="color:var(--text2)"><input type="checkbox" data-fchange="mmark" data-k="'+esc(c.key)+'"'+(m.marked[c.key]?' checked':'')+'> I have it another way</label></div>' +
+        c.files.map(f=>feFileHtml(f, true, f.tier==='match'||m.confirm[f.id])).join('') + '</div></div>';
+    });
+    if(T.unassigned.length){
+      h += '<div style="border-top:1px solid var(--border);padding:6px 0;font-size:12px"><div style="color:#854F0B;font-weight:700;margin-bottom:2px">Which class is this for?</div>' +
+        T.unassigned.map(f=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+feFileHtml(f,false,true)+'<select data-fchange="massign" data-f="'+esc(f.id)+'" style="font-size:11px;padding:2px;border:1px solid var(--border2);border-radius:4px"><option value="">Pick a class…</option>'+T.classes.map(c=>'<option value="'+esc(c.key)+'">'+esc(c.label)+'</option>').join('')+'<option value="-">Not an exam (ignore)</option></select></div>').join('') + '</div>';
+    }
+    h += '</div>';
+  });
+  return h;
+}
+function feRemItems(){
+  const out = [];
+  feMatData().forEach(T=>{
+    const need = T.classes.filter(c=>c.status==='missing'||c.status==='possible');
+    if(need.length) out.push({teacher:T.teacher, email:feTEmail(T.teacher), classes:need.map(c=>c.label), include:true});
+  });
+  return out;
+}
+function feRemBody(it){ return FE.rem.tpl.replace(/\{first\}/g, feTParts(it.teacher).first).replace(/\{classes\}/g, it.classes.map(c=>'• '+c).join('\n')); }
+function feRemHtml(){
+  const R = FE.rem, sel = R.items.filter(i=>i.include), first = sel[0];
+  const inp = 'font-size:12px;padding:4px;border:1px solid var(--border2);border-radius:4px;';
+  let h = '<div class="card" style="border:2px solid var(--navy)"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:13px;font-weight:700;color:var(--navy)"><i class="ti ti-mail"></i> Reminder emails: review before sending</div><button class="btn btn-sm" style="margin-left:auto" data-fa="mclose">Close</button></div>';
+  if(!R.items.length) return h + '<div style="font-size:12px;color:var(--text2)">Every teacher has their exams in. No reminders needed.</div></div>';
+  h += '<div style="font-size:12px;color:var(--text2);margin-bottom:6px">These teachers are missing at least one exam. Uncheck anyone you do not want to email, and fix any address that looks wrong.</div>' +
+    '<div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 10px;font-size:12px;align-items:center;margin-bottom:8px">' +
+    R.items.map((it,i)=>'<input type="checkbox" data-fchange="msel" data-i="'+i+'"'+(it.include?' checked':'')+'><span><b>'+esc(feTName(it.teacher))+'</b><div style="color:var(--text3);font-size:11px">'+esc(it.classes.join(', '))+'</div></span><input data-fchange="memail" data-i="'+i+'" value="'+esc(it.email)+'" style="'+inp+'width:100%">').join('') + '</div>' +
+    '<label style="font-size:12px">Subject<br><input data-fchange="msubj" value="'+esc(R.subj)+'" style="'+inp+'width:100%"></label>' +
+    '<label style="font-size:12px;display:block;margin-top:6px">Message ({first} and {classes} fill in for each teacher)<br><textarea data-fchange="mtpl" rows="11" style="'+inp+'width:100%;font-family:inherit">'+esc(R.tpl)+'</textarea></label>' +
+    (first ? '<div style="margin-top:8px;font-size:11px;color:var(--text3)">Preview for '+esc(feTName(first.teacher))+':</div><pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;background:#f6f7f9;border-radius:6px;padding:8px;margin:2px 0 8px">'+esc(feRemBody(first))+'</pre>' : '') +
+    '<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-fchange="mok"'+(R.ok?' checked':'')+'> I have reviewed this list and approve sending these emails.</label>' +
+    '<div style="margin-top:8px;display:flex;gap:8px;align-items:center"><button class="btn btn-primary" data-fa="msend"'+((R.ok&&sel.length&&!R.sending)?'':' disabled')+'><i class="ti ti-send"></i> Send '+sel.length+' email'+(sel.length===1?'':'s')+'</button>' + (R.sending?'<span style="font-size:12px;color:var(--text3)">Sending…</span>':'') + '</div>' +
+    (R.result ? '<div class="alert" style="margin-top:8px;background:'+(R.result.bad?'#FAECE7':'#E1F5EE')+';color:'+(R.result.bad?'#993C1D':'#0F6E56')+';font-size:12px">'+esc(R.result.text)+'</div>' : '') + '</div>';
+  return h;
+}
+async function feRemSend(){
+  const R = FE.rem, sel = R.items.filter(i=>i.include); if(!R.ok || !sel.length || R.sending) return;
+  if(!confirm('Send '+sel.length+' reminder email'+(sel.length===1?'':'s')+' to teachers now?')) return;
+  R.sending = true; R.result = null; feRender();
+  try{
+    const emails = sel.map(it=>({teacher:it.teacher, to:it.email, subject:R.subj, body:feRemBody(it)}));
+    const r = await drivePost({action:'examSendReminders', emails});
+    if(r && r.ok){
+      const now = new Date().toISOString(), m = feM();
+      (r.sent||[]).forEach(t=>{ m.reminded[t]=now; });
+      if((r.sent||[]).length) feSaveSoon();
+      const f = r.failed||[];
+      R.result = { bad:f.length>0, text: (r.sent||[]).length+' sent.'+(f.length?' Not sent: '+f.map(x=>feTName(x.teacher)+' ('+x.error+')').join('; '):'') };
+      R.items = R.items.filter(i=>(r.sent||[]).indexOf(i.teacher)<0); R.ok=false;
+    } else R.result = { bad:true, text:'The emails were not sent. '+((r&&(r.message||r.error))||'Try again.') };
+  }catch(e){ R.result = { bad:true, text:'The emails were not sent. Could not reach the portal backend.' }; }
+  R.sending = false; feRender();
+}
+
 // ── Events ──
 function feClick(ev){
   const t = ev.target.closest('[data-fa]'); if(!t) return;
   const a = t.getAttribute('data-fa'), d = k=>t.getAttribute('data-'+k);
   if(a==='view'){ FE.view=d('v'); feRender(); }
   else if(a==='day'){ FE.day=d('d'); feRender(); }
-  else if(a==='reload'){ FE.loaded=false; feLoad(true); }
+  else if(a==='reload'){ FE.loaded=false; FE.mat.loaded=false; feLoad(true); }
   else if(a==='decide'){ feDecide(d('n'), d('k'), d('s')); }
   else if(a==='balance'){ feBalance(d('d'), d('sl')); feSaveSoon(); feRender(); }
   else if(a==='clearov'){ if(confirm('Clear every student move and go back to grade-level rooms?')){ FE.plan.overrides={}; FE.plan.rooms=FE.plan.rooms.filter(r=>r.id!=='ovf'); feSaveSoon(); feRender(); } }
@@ -6404,13 +6599,27 @@ function feClick(ev){
     FE.plan.manual[feKey(n,p)] = true; feSaveSoon(); feRender();
   }
   else if(a==='delman'){ delete FE.plan.manual[d('k')]; feSaveSoon(); feRender(); }
+  else if(a==='mreload'){ FE.mat.loaded=false; FE.mat.err=''; feMatLoad(); }
+  else if(a==='mconfirm'){ feM().confirm[d('f')]=true; feSaveSoon(); feRender(); }
+  else if(a==='mdraft'){ FE.rem = {items:feRemItems(), subj:FE_REM_SUBJ, tpl:FE_REM_TPL, ok:false, sending:false, result:null}; feRender(); }
+  else if(a==='mclose'){ FE.rem=null; feRender(); }
+  else if(a==='msend'){ feRemSend(); }
   else if(a==='print'){ fePrint(false); }
   else if(a==='printroster'){ fePrint(true); }
 }
 function feChange(ev){
   const t = ev.target.closest('[data-fchange]'); if(!t) return;
   const a = t.getAttribute('data-fchange'), d = k=>t.getAttribute('data-'+k), v = t.value;
-  if(a==='gradeF'){ FE.gradeF=v; feRender(); }
+  if(a==='mfmt'){ if(v) feM().format[d('k')]=v; else delete feM().format[d('k')]; feSaveSoon(); feRender(); }
+  else if(a==='mmark'){ if(t.checked) feM().marked[d('k')]=true; else delete feM().marked[d('k')]; feSaveSoon(); feRender(); }
+  else if(a==='mfolder'){ if(v){ feM().folderMap[d('t')]=v; feSaveSoon(); feRender(); } }
+  else if(a==='massign'){ if(v){ feM().assign[d('f')]=v; feSaveSoon(); feRender(); } }
+  else if(a==='msel'){ FE.rem.items[+d('i')].include=t.checked; FE.rem.ok=false; feRender(); }
+  else if(a==='memail'){ const it=FE.rem.items[+d('i')]; it.email=v.trim(); feM().emails[it.teacher]=it.email; FE.rem.ok=false; feSaveSoon(); feRender(); }
+  else if(a==='msubj'){ FE.rem.subj=v; FE.rem.ok=false; feRender(); }
+  else if(a==='mtpl'){ FE.rem.tpl=v; FE.rem.ok=false; feRender(); }
+  else if(a==='mok'){ FE.rem.ok=t.checked; feRender(); }
+  else if(a==='gradeF'){ FE.gradeF=v; feRender(); }
   else if(a==='statusF'){ FE.statusF=v; feRender(); }
   else if(a==='printDay'){ FE.printDay=v; }
   else if(a==='manName'){
@@ -6432,7 +6641,7 @@ window.feInit = function(){
   feLoad(false);
 };
 // For tests
-window._FE = { get state(){ return FE; }, exams: feExamsFor, block: feBlock, balance: feBalance, issues: feAllIssues, render: feRender, load: feLoad, decide: feDecide, print: fePrint, blocksForDay: feBlocksForDay, roster: feRoster };
+window._FE = { matData: feMatData, remItems: feRemItems, remBody: feRemBody, get state(){ return FE; }, exams: feExamsFor, block: feBlock, balance: feBalance, issues: feAllIssues, render: feRender, load: feLoad, decide: feDecide, print: fePrint, blocksForDay: feBlocksForDay, roster: feRoster };
 })();
 
 </script>
