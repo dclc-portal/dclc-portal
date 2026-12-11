@@ -6233,7 +6233,7 @@ function feViewSubs(){
   const gr = FE.gradeF, st = FE.statusF;
   const opt = (v,l,cur)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
   let h = '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-    [[names.filter(n=>FE.reqs[n]||feManualFor(n).length).length+' of '+names.length+' submitted','#e8f0f8','#185FA5'],[pend+' waiting','#FAEEDA','#854F0B'],[appr+' approved','#E1F5EE','#0F6E56'],[den+' not approved','#FAECE7','#993C1D']].map(c=>'<span style="font-size:12px;padding:3px 10px;border-radius:20px;background:'+c[1]+';color:'+c[2]+'">'+c[0]+'</span>').join('') + '</div>' +
+    [[names.filter(n=>FE.reqs[n]||feManualFor(n).length).length+' of '+names.length+' submitted','#e8f0f8','#185FA5'],[pend+(pend===1?' pass':' passes')+' waiting','#FAEEDA','#854F0B'],[appr+(appr===1?' pass':' passes')+' approved','#E1F5EE','#0F6E56'],[den+(den===1?' pass':' passes')+' not approved','#FAECE7','#993C1D']].map(c=>'<span style="font-size:12px;padding:3px 10px;border-radius:20px;background:'+c[1]+';color:'+c[2]+'">'+c[0]+'</span>').join('') + '</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><select data-fchange="gradeF" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)">'+opt('','All grades',gr)+[6,7,8,9,10,11,12].map(x=>opt(String(x),'Grade '+x,gr)).join('')+'</select>' +
     '<select data-fchange="statusF" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)">'+opt('','All requests',st)+opt('pending','Waiting for review',st)+opt('approved','Approved',st)+opt('denied','Not approved',st)+opt('none','Not submitted',st)+'</select></div></div>';
 
