@@ -6238,7 +6238,7 @@ function feRender(){
   root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
@@ -6340,8 +6340,8 @@ function feViewRooms(){
     h += '<div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><div style="font-size:13px;font-weight:700;color:var(--navy)">'+esc(feDayLabel(b.date))+' · '+FE_SLOTS[b.slot].time+'</div>' +
       '<span style="font-size:12px;color:var(--text2)">'+b.rows.length+' students</span>'+(()=>{ const open=feOpenRooms(b.date,b.slot).filter(r=>r.id!=='ovf'); const room=open.length*FE.plan.cap; return b.rows.length>room ? '<span style="font-size:11px;padding:2px 8px;border-radius:12px;background:#FAECE7;color:#993C1D">Only '+open.length+' room'+(open.length===1?'':'s')+' open ('+room+' seats) &mdash; '+(b.rows.length-room)+' more need a room</span>' : '<span style="font-size:11px;color:var(--text3)">'+open.map(r=>esc(r.name)).join(', ')+' open</span>'; })()+'<button class="btn btn-sm" style="margin-left:auto" data-fa="groupexam" data-d="'+b.date+'" data-sl="'+b.slot+'"><i class="ti ti-layout-grid"></i> Group by exam</button> <button class="btn btn-sm" data-fa="balance" data-d="'+b.date+'" data-sl="'+b.slot+'"><i class="ti ti-arrows-shuffle"></i> Auto-balance</button></div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">' +
-      Object.keys(st.by).sort((a,c)=>FE.plan.rooms.findIndex(r=>r.id===a)-FE.plan.rooms.findIndex(r=>r.id===c)).map(id=>{
-        const list = st.by[id], over = list.length>FE.plan.cap;
+      Array.from(new Set(Object.keys(st.by).concat(feOpenRooms(b.date,b.slot).filter(r=>r.id!=='ovf').map(r=>r.id)))).sort((a,c)=>FE.plan.rooms.findIndex(r=>r.id===a)-FE.plan.rooms.findIndex(r=>r.id===c)).map(id=>{
+        const list = st.by[id]||[], over = list.length>FE.plan.cap;
         return '<div style="border:1px solid '+(over?'#A32D2D':'var(--border)')+';border-radius:var(--radius);padding:8px 10px">' +
           '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--navy)"><span>'+esc(feRoomName(id))+'</span><span style="color:'+(over?'#A32D2D':'var(--text2)')+'">'+list.length+' / '+FE.plan.cap+(over?' · over':'')+'</span></div>' +
           '<div style="font-size:11px;color:var(--text2);margin-bottom:4px">Proctor: '+esc(feProctor(id,b.date,b.slot)||'—')+'</div>' +
@@ -6492,8 +6492,32 @@ function feViewSetup(){
 }
 
 // Print
+// What each student's exam schedule will say for every Learning Center exam: a room, exempt, in class, or not attending.
+function feBuildPublish(){
+  const roomOf = {};
+  FE_DAYLIST.forEach(d=>['B1','B2','PM'].forEach(sl=>feBlock(d[0],sl).forEach(r=>{ roomOf[r.name+'|'+r.period] = feRoomName(r.room); })));
+  const students = {};
+  feRoster().forEach(n=>{
+    const one = {};
+    feExamsFor(n).forEach(e=>{
+      if(e.type!=='dclc' && e.type!=='inclass') return;
+      if(feOut(n)) one[e.period] = {s:'o'};
+      else if(e.type==='inclass') one[e.period] = {s:'c'};
+      else if(feExempt(n,e.period)) one[e.period] = {s:'x'};
+      else if(roomOf[n+'|'+e.period]) one[e.period] = {s:'r', r:roomOf[n+'|'+e.period]};
+    });
+    students[n] = one;
+  });
+  return {published:new Date().toISOString(), students};
+}
+function fePubStatus(){
+  const t = FE.plan.publishedAt; if(!t) return 'Not published yet.';
+  return 'Last published '+new Date(t).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.';
+}
 function feViewPrint(){
-  return '<div class="card"><div class="card-title">Print facilitator sheets</div><div style="font-size:12px;color:var(--text2);margin-bottom:10px">One page per room per day, with each block’s proctor, the students, their class, start time and finish time with extended time (1.5×).</div>' +
+  return '<div class="card"><div class="card-title">Student schedules</div><div style="font-size:12px;color:var(--text2);margin-bottom:10px">Sends each student&rsquo;s final room for every Learning Center exam to the schedule emails. Nothing is emailed from here. Publish again any time rooms change, then resend from the Check-In project.</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary" data-fa="publishrooms"><i class="ti ti-send"></i> Publish rooms to student schedules</button><span id="fePub" style="font-size:12px;color:var(--text2)">'+esc(fePubStatus())+'</span></div></div>' +
+    '<div class="card"><div class="card-title">Print facilitator sheets</div><div style="font-size:12px;color:var(--text2);margin-bottom:10px">One page per room per day, with each block’s proctor, the students, their class, start time and finish time with extended time (1.5×).</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select data-fchange="printDay" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="all"'+(FE.printDay==='all'?' selected':'')+'>All days</option>'+FE_DAYLIST.map(d=>'<option value="'+d[0]+'"'+(FE.printDay===d[0]?' selected':'')+'>'+d[1]+'</option>').join('')+'</select>' +
     '<button class="btn btn-primary" data-fa="print"><i class="ti ti-printer"></i> Print sheets</button>' +
     '<button class="btn" data-fa="printroster"><i class="ti ti-printer"></i> Print daily roster (all rooms)</button></div></div>';
@@ -6736,6 +6760,16 @@ function feClick(ev){
   else if(a==='rempass'){ feRemovePass(d('n'), d('k')); }
   else if(a==='balance'){ feBalance(d('d'), d('sl')); feSaveSoon(); feRender(); }
   else if(a==='groupexam'){ feGroupByExam(d('d'), d('sl')); feSaveSoon(); feRender(); }
+  else if(a==='publishrooms'){
+    if(!confirm('Publish every student\u2019s final room to their exam schedule? Students see it the next time a schedule is sent or opened.')) return;
+    const pe=g('fePub'); if(pe) pe.textContent='Publishing\u2026';
+    (async()=>{ try{
+      const payload = feBuildPublish();
+      const r = await drivePost({action:'examPublishRooms', data:payload});
+      if(!r || !r.ok) throw new Error((r && (r.error||r.message)) || 'No answer from the portal backend');
+      FE.plan.publishedAt = payload.published; feSaveSoon(); feRender();
+    }catch(e){ alert('Could not publish rooms. Nothing was changed.\n\nReason: '+(e&&e.message?e.message:e)+'\n\nIf it says unknown action, the portal backend still needs the update (PortalBackend, Access, ExamPortalApi).'); const pe2=g('fePub'); if(pe2) pe2.textContent=fePubStatus(); } })();
+  }
   else if(a==='groupall'){ if(confirm('Re-group every exam block this week so each exam is in one room? This replaces any students you moved by hand.')){ feGroupAll(); feSaveSoon(); feRender(); } }
   else if(a==='clearov'){ if(confirm('Clear every student move and go back to grade-level rooms?')){ FE.plan.overrides={}; FE.plan.rooms=FE.plan.rooms.filter(r=>r.id!=='ovf'); feSaveSoon(); feRender(); } }
   else if(a==='addroom'){ FE.plan.rooms.push({id:'r'+Date.now().toString(36), name:'Room '+(FE.plan.rooms.length+1), proctor:'', grades:[]}); feSaveSoon(); feRender(); }
@@ -6793,7 +6827,7 @@ window.feInit = function(){
   feLoad(false);
 };
 // For tests
-window._FE = { migrate: feMigrateRooms, roomOpen: feRoomOpen, groupByExam: feGroupByExam, groupAll: feGroupAll, matData: feMatData, remItems: feRemItems, remBody: feRemBody, get state(){ return FE; }, exams: feExamsFor, block: feBlock, balance: feBalance, issues: feAllIssues, render: feRender, load: feLoad, decide: feDecide, print: fePrint, blocksForDay: feBlocksForDay, roster: feRoster };
+window._FE = { buildPublish: feBuildPublish, migrate: feMigrateRooms, roomOpen: feRoomOpen, groupByExam: feGroupByExam, groupAll: feGroupAll, matData: feMatData, remItems: feRemItems, remBody: feRemBody, get state(){ return FE; }, exams: feExamsFor, block: feBlock, balance: feBalance, issues: feAllIssues, render: feRender, load: feLoad, decide: feDecide, print: fePrint, blocksForDay: feBlocksForDay, roster: feRoster };
 })();
 
 </script>
