@@ -6222,7 +6222,7 @@ function feManualFor(n){
   Object.keys((FE.plan&&FE.plan.manual)||{}).forEach(k=>{
     if(!FE.plan.manual[k]) return; const i=k.lastIndexOf('|'); if(k.slice(0,i)!==n) return;
     const per=k.slice(i+1); const e=ex.find(x=>String(x.period)===String(per));
-    out.push({key:k, period:per, course:e?e.course:''});
+    out.push({key:k, period:per, course:e?e.course:'', inClass:!!(e && e.type!=='dclc')});
   });
   return out.sort((a,b)=>(+a.period)-(+b.period));
 }
@@ -6263,7 +6263,7 @@ function feViewSubs(){
         '<td style="padding:5px 6px">'+(c.pass==='trueblue'?'True Blue':'Good Behavior')+'</td>' +
         '<td style="padding:5px 6px;color:'+col+';font-weight:700">'+(s==='denied'?'not approved':s)+'</td>' +
         '<td style="padding:5px 6px;white-space:nowrap"><button class="btn btn-sm btn-green" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="approved">Approve</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="denied">Deny</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="pending">Reset</button> <button class="btn btn-sm" data-fa="rempass" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'">Remove</button></td></tr>';
-    }).join('') + manR.map(m=>'<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px">'+esc(m.course||'Class')+' <span style="color:var(--text3)">P'+esc(m.period)+'</span></td>' +
+    }).join('') + manR.map(m=>'<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px">'+esc(m.course||'Class')+' <span style="color:var(--text3)">P'+esc(m.period)+(m.inClass?' · in class':'')+'</span></td>' +
         '<td style="padding:5px 6px;color:var(--text3)">&mdash;</td><td style="padding:5px 6px;color:var(--text3)">&mdash;</td>' +
         '<td style="padding:5px 6px">Added by hand</td>' +
         '<td style="padding:5px 6px;color:#0F6E56;font-weight:700">approved</td>' +
@@ -6276,7 +6276,7 @@ function feViewSubs(){
 
   // Manual exemptions (paper passes etc.)
   const man = Object.keys(FE.plan.manual||{}).filter(k=>FE.plan.manual[k]);
-  h += '<div class="card"><div class="card-title">Add an exemption by hand</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">For a student who turned in a paper pass instead of submitting online. They come off the room rosters.</div>' +
+  h += '<div class="card"><div class="card-title">Add an exemption by hand</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">For a student who turned in a paper pass instead of submitting online. Learning Center exams come off the room rosters. Classes tested in the teacher&rsquo;s room (Spanish, Bible, and so on) are just recorded here.</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feManName" data-fchange="manName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
     '<select id="feManPd" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Pick a student first</option></select>' +
     '<button class="btn btn-sm btn-primary" data-fa="addman">Add</button></div>' +
@@ -6718,8 +6718,8 @@ function feChange(ev){
   else if(a==='statusF'){ FE.statusF=v; feRender(); }
   else if(a==='printDay'){ FE.printDay=v; }
   else if(a==='manName'){
-    const sel = g('feManPd'); const ex = feExamsFor(v).filter(e=>e.type==='dclc');
-    sel.innerHTML = ex.length ? '<option value="">Class…</option>'+ex.map(e=>'<option value="'+e.period+'">Period '+e.period+' · '+esc(e.course)+'</option>').join('') : '<option value="">No DCLC exams</option>';
+    const sel = g('feManPd'); const ex = feExamsFor(v).filter(e=>e.type!=='none');
+    sel.innerHTML = ex.length ? '<option value="">Class…</option>'+ex.map(e=>'<option value="'+e.period+'">Period '+e.period+' · '+esc(e.course)+(e.type==='dclc'?'':' (in class)')+'</option>').join('') : '<option value="">No exams</option>';
   }
   else if(a==='move'){ const b=d('b'), n=d('n'); const dflt = feDefaultRoom(STUDENT_SCHEDULES[n].grade); if(v===dflt) delete FE.plan.overrides[n+'|'+b]; else FE.plan.overrides[n+'|'+b]=v; feSaveSoon(); feRender(); }
   else if(a==='proc'){ const k=d('r')+'|'+d('b'); FE.plan.proctors[k]=v; feSaveSoon(); feRender(); }
