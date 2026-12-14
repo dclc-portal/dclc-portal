@@ -6066,7 +6066,7 @@ function feReqStatus(name, period){
 }
 function feExempt(name, period){
   if(FE.plan.out && FE.plan.out[name]) return 'out';
-  if(FE.plan.manual && FE.plan.manual[feKey(name,period)]) return 'manual';
+  if(FE.plan.manual && FE.plan.manual[feKey(name,period)]) return FE.plan.manual[feKey(name,period)]==='early' ? 'early' : 'manual';
   return feReqStatus(name,period)==='approved' ? 'approved' : null;
 }
 function feDefaultRoom(grade){
@@ -6113,7 +6113,7 @@ function feExemptList(date, slot){
     feExamsFor(n).forEach(e=>{
       if(e.type!=='dclc' || e.date!==date || e.slot!==slot) return;
       const how = feExempt(n,e.period); if(!how) return;
-      let why = how==='out' ? 'not attending exams' : 'paper pass';
+      let why = how==='out' ? 'not attending exams' : how==='early' ? 'took the exam early' : 'paper pass';
       if(how==='approved'){ const r=FE.reqs[n]; const c=r&&(r.classes||[]).find(x=>x.pass&&String(x.period)===String(e.period)); why = c&&c.pass==='trueblue' ? 'True Blue pass' : c&&c.pass==='goodbehavior' ? 'Good Behavior pass' : 'approved'; }
       out.push({name:n, grade, course:e.course, why});
     });
@@ -6238,7 +6238,7 @@ function feRender(){
   root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','addrec','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
@@ -6253,7 +6253,7 @@ function feManualFor(n){
   Object.keys((FE.plan&&FE.plan.manual)||{}).forEach(k=>{
     if(!FE.plan.manual[k]) return; const i=k.lastIndexOf('|'); if(k.slice(0,i)!==n) return;
     const per=k.slice(i+1); const e=ex.find(x=>String(x.period)===String(per));
-    out.push({key:k, period:per, course:e?e.course:'', inClass:!!(e && e.type!=='dclc')});
+    out.push({key:k, period:per, course:e?e.course:'', inClass:!!(e && e.type!=='dclc'), early:FE.plan.manual[k]==='early'});
   });
   return out.sort((a,b)=>(+a.period)-(+b.period));
 }
@@ -6296,8 +6296,8 @@ function feViewSubs(){
         '<td style="padding:5px 6px;white-space:nowrap"><button class="btn btn-sm btn-green" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="approved">Approve</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="denied">Deny</button> <button class="btn btn-sm" data-fa="decide" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'" data-s="pending">Reset</button> <button class="btn btn-sm" data-fa="rempass" data-n="'+esc(n)+'" data-k="'+esc(c.key)+'">Remove</button></td></tr>';
     }).join('') + manR.map(m=>'<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px">'+esc(m.course||'Class')+' <span style="color:var(--text3)">P'+esc(m.period)+(m.inClass?' · in class':'')+'</span></td>' +
         '<td style="padding:5px 6px;color:var(--text3)">&mdash;</td><td style="padding:5px 6px;color:var(--text3)">&mdash;</td>' +
-        '<td style="padding:5px 6px">Added by hand</td>' +
-        '<td style="padding:5px 6px;color:#0F6E56;font-weight:700">approved</td>' +
+        '<td style="padding:5px 6px">'+(m.early?'Took the exam early':'Added by hand')+'</td>' +
+        '<td style="padding:5px 6px;color:#0F6E56;font-weight:700">'+(m.early?'done':'approved')+'</td>' +
         '<td style="padding:5px 6px;white-space:nowrap"><button class="btn btn-sm" data-fa="delman" data-k="'+esc(m.key)+'">Remove</button></td></tr>').join('');
     return '<div class="card" style="padding:10px 14px"><div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:4px">'+esc(n)+' <span style="font-weight:400;color:var(--text3)">· grade '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(FE.reqs[n] ? ' · submitted '+(r.submitted?new Date(r.submitted).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'') : (feManualFor(n).length ? ' · added by hand' : feOut(n) ? ' · not attending' : ' · no pass'))+'</span></div>' +
       (rows ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--text3);font-size:10px;text-align:left"><td>CLASS</td><td>Q1 / Q2</td><td>AVG</td><td>PASS</td><td>STATUS</td><td></td></tr>'+rows+'</table>' : ((feNoPass(n)||feOut(n)) ? '' : '<div style="font-size:12px;color:var(--text3)">'+(nDenied && !st ? 'No active pass requests ('+nDenied+' not approved, see the "Not approved" filter).' : 'No exam pass requested.')+'</div>')) +
@@ -6306,26 +6306,13 @@ function feViewSubs(){
   }).join('');
   h += cards || '<div class="card" style="color:var(--text3);font-size:13px">Nothing here yet.</div>';
 
-  // Manual exemptions (paper passes etc.)
-  const man = Object.keys(FE.plan.manual||{}).filter(k=>FE.plan.manual[k]);
-  h += '<div class="card"><div class="card-title">Add an exemption by hand</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">For a student who turned in a paper pass instead of submitting online. Learning Center exams come off the room rosters. Classes tested in the teacher&rsquo;s room (Spanish, Bible, and so on) are just recorded here.</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feManName" data-fchange="manName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
+  // One box to record anything by hand
+  h += '<div class="card"><div class="card-title">Record a student</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">Pick the student, then what happened. It joins their card above, so there is no separate list.</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feRecName" data-fchange="manName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
+    '<select id="feRecKind" data-fchange="recKind" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="exempt">Exempting a class (paper pass)</option><option value="early">Took an exam early</option><option value="nop">Taking every exam (no pass)</option><option value="out">Not attending exams</option></select>' +
     '<select id="feManPd" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Pick a student first</option></select>' +
-    '<button class="btn btn-sm btn-primary" data-fa="addman">Add</button></div>' +
-    (man.length ? '<div style="margin-top:10px;font-size:12px">'+man.map(k=>{ const p=k.split('|'); const ex=(STUDENT_SCHEDULES[p[0]]?feExamsFor(p[0]):[]).find(e=>String(e.period)===String(p[1])); return esc(p[0])+' — Period '+esc(p[1])+(ex?' · '+esc(ex.course):'')+' <span class="pill" data-fa="delman" data-k="'+esc(k)+'">remove</span>'; }).join('<br>')+'</div>' : '') + '</div>';
-
-  // Students who will not be coming for exams at all (not an exemption)
-  const outL = Object.keys(FE.plan.out||{}).filter(k=>FE.plan.out[k]).sort();
-  h += '<div class="card"><div class="card-title">Not attending exams</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">Takes a student off every Learning Center room roster without recording a pass or exemption. They are listed, crossed out, under each exam they would have taken.</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feOutName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.filter(n=>!feOut(n)).map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
-    '<button class="btn btn-sm btn-primary" data-fa="addout">Add</button></div>' +
-    (outL.length ? '<div style="margin-top:10px;font-size:12px">'+outL.map(n=>esc(n)+' <span class="pill" data-fa="delout" data-n="'+esc(n)+'">remove</span>').join('<br>')+'</div>' : '') + '</div>';
-  // Students confirmed to be taking every exam
-  const nop = Object.keys(FE.plan.nopass||{}).filter(k=>FE.plan.nopass[k]).sort();
-  h += '<div class="card"><div class="card-title">Taking every exam (no pass)</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">For a student you have confirmed is not using an exam pass. They stay on the room rosters and count as heard from.</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feNopName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.filter(n=>!feNoPass(n)).map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
-    '<button class="btn btn-sm btn-primary" data-fa="addnop">Add</button></div>' +
-    (nop.length ? '<div style="margin-top:10px;font-size:12px">'+nop.map(n=>esc(n)+' <span class="pill" data-fa="delnop" data-n="'+esc(n)+'">remove</span>').join('<br>')+'</div>' : '') + '</div>';
+    '<button class="btn btn-sm btn-primary" data-fa="addrec">Add</button></div>' +
+    '<div style="font-size:11px;color:var(--text3);margin-top:6px">Exempting or taking early removes that exam from the room rosters. Early exams show &ldquo;Taken early&rdquo; on the student&rsquo;s schedule. Not attending removes them from every roster.</div></div>';
   return h;
 }
 
@@ -6503,6 +6490,7 @@ function feBuildPublish(){
       if(e.type!=='dclc' && e.type!=='inclass') return;
       if(feOut(n)) one[e.period] = {s:'o'};
       else if(e.type==='inclass') one[e.period] = {s:'c'};
+      else if(feExempt(n,e.period)==='early') one[e.period] = {s:'e'};
       else if(feExempt(n,e.period)) one[e.period] = {s:'x'};
       else if(roomOf[n+'|'+e.period]) one[e.period] = {s:'r', r:roomOf[n+'|'+e.period]};
     });
@@ -6774,12 +6762,14 @@ function feClick(ev){
   else if(a==='clearov'){ if(confirm('Clear every student move and go back to grade-level rooms?')){ FE.plan.overrides={}; FE.plan.rooms=FE.plan.rooms.filter(r=>r.id!=='ovf'); feSaveSoon(); feRender(); } }
   else if(a==='addroom'){ FE.plan.rooms.push({id:'r'+Date.now().toString(36), name:'Room '+(FE.plan.rooms.length+1), proctor:'', grades:[]}); feSaveSoon(); feRender(); }
   else if(a==='delroom'){ const i=+d('i'); if(confirm('Remove '+FE.plan.rooms[i].name+'? Students in it go back to the first room.')){ const id=FE.plan.rooms[i].id; FE.plan.rooms.splice(i,1); Object.keys(FE.plan.overrides).forEach(k=>{ if(FE.plan.overrides[k]===id) delete FE.plan.overrides[k]; }); feSaveSoon(); feRender(); } }
-  else if(a==='addman'){
-    const n=g('feManName').value, p=g('feManPd').value; if(!n||!p){ alert('Pick a student and a class.'); return; }
-    FE.plan.manual[feKey(n,p)] = true; feSaveSoon(); feRender();
+  else if(a==='addrec'){
+    const n=g('feRecName').value, kind=g('feRecKind').value, p=g('feManPd').value;
+    if(!n){ alert('Pick a student.'); return; }
+    if(kind==='exempt' || kind==='early'){ if(!p){ alert('Pick the class.'); return; } FE.plan.manual=FE.plan.manual||{}; FE.plan.manual[feKey(n,p)] = (kind==='early' ? 'early' : true); }
+    else if(kind==='nop'){ FE.plan.nopass=FE.plan.nopass||{}; FE.plan.nopass[n]=true; }
+    else if(kind==='out'){ FE.plan.out=FE.plan.out||{}; FE.plan.out[n]=true; }
+    feSaveSoon(); feRender();
   }
-  else if(a==='addnop'){ const n=g('feNopName').value; if(!n){ alert('Pick a student.'); return; } FE.plan.nopass=FE.plan.nopass||{}; FE.plan.nopass[n]=true; feSaveSoon(); feRender(); }
-  else if(a==='addout'){ const n=g('feOutName').value; if(!n){ alert('Pick a student.'); return; } FE.plan.out=FE.plan.out||{}; FE.plan.out[n]=true; feSaveSoon(); feRender(); }
   else if(a==='delout'){ if(FE.plan.out) delete FE.plan.out[d('n')]; feSaveSoon(); feRender(); }
   else if(a==='delnop'){ if(FE.plan.nopass) delete FE.plan.nopass[d('n')]; feSaveSoon(); feRender(); }
   else if(a==='delman'){ delete FE.plan.manual[d('k')]; feSaveSoon(); feRender(); }
@@ -6806,6 +6796,7 @@ function feChange(ev){
   else if(a==='gradeF'){ FE.gradeF=v; feRender(); }
   else if(a==='statusF'){ FE.statusF=v; feRender(); }
   else if(a==='printDay'){ FE.printDay=v; }
+  else if(a==='recKind'){ const pd=g('feManPd'); if(pd) pd.style.display = (v==='nop'||v==='out') ? 'none' : ''; }
   else if(a==='manName'){
     const sel = g('feManPd'); const ex = feExamsFor(v).filter(e=>e.type!=='none');
     sel.innerHTML = ex.length ? '<option value="">Class…</option>'+ex.map(e=>'<option value="'+e.period+'">Period '+e.period+' · '+esc(e.course)+(e.type==='dclc'?'':' (in class)')+'</option>').join('') : '<option value="">No exams</option>';
