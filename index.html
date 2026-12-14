@@ -6106,6 +6106,95 @@ function feBlock(date, slot){
   return rows.sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name));
 }
 // Students who have an approved or hand-entered exemption for a block (kept for the record, not counted in rooms).
+// Testing accommodations and delivery (Digital or Paper) for exam day, read from each student's record
+const FE_ACC_SHORT = [
+  ['oral','Oral','Oral administration'],['verbal','Verbal response','Verbal response'],['format','Formatting','Formatting changes'],
+  ['small group','Small group','Small group testing'],['alternate','Alt. location','Alternate testing location'],['supplemental','Aids','Supplemental aids'],
+  ['reduced','Reduced problems','Reduced number of repetitive problems'],['multiple-choice','MC not fill-in','Multiple-choice instead of fill-in-the-blank'],['calculator','Calculator','Calculator use']
+];
+function feStu(n){ try{ return (typeof students!=='undefined' && students.find(x=>x.name===n)) || null; }catch(e){ return null; } }
+function feAcc(n){
+  const s = feStu(n); if(!s) return {digital:false, known:false, tags:[], oral:false};
+  const list = (s.accommodations||[]);
+  const tags = []; let oral=false;
+  FE_ACC_SHORT.forEach(a=>{ if(list.some(x=>String(x).toLowerCase().indexOf(a[0])>=0)){ tags.push(a[1]); if(a[0]==='oral'||a[0]==='verbal') oral=true; } });
+  return {digital: s.testDelivery==='digital', known:true, tags, oral};
+}
+function feAccChips(n){
+  const a = feAcc(n); if(!a.known) return '';
+  return (a.digital ? '<span style="font-size:10px;padding:1px 6px;border-radius:10px;background:#E1F5EE;color:#0F6E56;font-weight:700">💻 Digital</span>' : '<span style="font-size:10px;padding:1px 6px;border-radius:10px;background:#F1EFE8;color:#5F5E5A">📄 Paper</span>') +
+'';
+}
+function feAccText(n){ const a=feAcc(n); if(!a.known) return ''; return a.digital?'DIGITAL':'Paper'; }
+function feAccCounts(names){ const c={dig:0,pap:0,oral:0}; names.forEach(n=>{ const a=feAcc(n); if(a.digital) c.dig++; else c.pap++; if(a.oral) c.oral++; }); return c; }
+function feAccSummary(names){ const c=feAccCounts(names); return '📄 Paper '+c.pap+' · 💻 Digital '+c.dig; }
+// Accommodations: record what each student used on each final exam, saved on the same calendar records as regular tests
+function feAccList(){ try{ return (typeof ACCOMM!=='undefined' && ACCOMM['Testing Accommodations']) || []; }catch(e){ return []; } }
+function feAccEvId(date, g){ return 'fe-'+date+'-p'+g.period+'-'+String(g.teacher+'-'+g.course).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''); }
+function feAccGroups(date){
+  const out = {};
+  feBlocksForDay(date).forEach(b=>{
+    b.rows.forEach(r=>{
+      const k = r.teacher+'|'+r.course+'|'+r.period;
+      const g = out[k] = out[k] || {date, slot:b.slot, teacher:r.teacher, course:r.course, period:r.period, names:[], grades:{}};
+      g.names.push(r.name); g.grades[r.grade]=1;
+    });
+  });
+  // Students who took the exam early still need their accommodations recorded, on the exam's scheduled day
+  feRoster().forEach(n=>{
+    feExamsFor(n).forEach(e=>{
+      if(e.type!=='dclc' || e.date!==date || feExempt(n,e.period)!=='early') return;
+      const gr = parseInt(STUDENT_SCHEDULES[n].grade,10);
+      const k = e.teacher+'|'+e.course+'|'+e.period;
+      const g = out[k] = out[k] || {date, slot:e.slot, teacher:e.teacher, course:e.course, period:e.period, names:[], grades:{}};
+      if(g.names.indexOf(n)<0) g.names.push(n);
+      g.grades[gr]=1; g.early = g.early||{}; g.early[n]=true;
+    });
+  });
+  return Object.keys(out).map(k=>{ const g=out[k]; g.id=feAccEvId(date,g); g.names.sort((a,b)=>a.localeCompare(b)); return g; })
+    .sort((a,b)=>FE_SLOTS[a.slot].order-FE_SLOTS[b.slot].order || a.course.localeCompare(b.course));
+}
+function feAccEvent(id){ try{ return (typeof calendarEvents!=='undefined' ? calendarEvents : []).find(e=>e.id===id) || null; }catch(e){ return null; } }
+function feViewAcc(){
+  const dayPills = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+FE_DAYLIST.map(d=>pill(d[2],'day',{d:d[0]},FE.day===d[0])).join('')+'</div>';
+  const groups = feAccGroups(FE.day);
+  if(!groups.length) return '<div class="card">'+dayPills+'<div style="color:var(--text3);font-size:13px">No Learning Center exams on this day.</div></div>';
+  const missing = groups.filter(g=>!feAccEvent(g.id));
+  let h = '<div class="card">'+dayPills+'<div style="font-size:12px;color:var(--text2)">Check what each student used. These save to the same record as their regular tests, so they count toward each student&rsquo;s totals. Only the accommodations on their plan are listed.</div>';
+  if(missing.length) h += '<div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:12px;color:#854F0B">'+missing.length+' exam'+(missing.length===1?'':'s')+' on this day '+(missing.length===1?'has':'have')+' no record yet.</span><button class="btn btn-sm btn-primary" data-fa="accsetup"><i class="ti ti-plus"></i> Set up records for this day</button></div>';
+  h += '</div>';
+  const pilot = (typeof PILOT_ACCOMM_NAME!=='undefined') ? PILOT_ACCOMM_NAME : 'One Question at a Time (Pilot)';
+  const testing = feAccList();
+  groups.forEach(g=>{
+    const ev = feAccEvent(g.id);
+    const here = ev ? g.names.filter(n=>{ const st=feStu(n); const a=ev.attendance&&st&&ev.attendance[st.id]; return a&&a.attended; }).length : 0;
+    h += '<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><div style="font-size:13px;font-weight:700;color:var(--navy)">'+esc(feDayLabel(g.date))+' · '+FE_SLOTS[g.slot].time+' · '+esc(g.course)+'</div><span style="font-size:12px;color:var(--text2)">'+esc(g.teacher||'')+' · '+g.names.length+' students</span><span style="font-size:12px;color:var(--text2)">'+feAccSummary(g.names)+'</span>' +
+      (ev ? '<span style="margin-left:auto;font-size:12px;color:var(--text2)">'+here+' of '+g.names.length+' here</span><button class="btn btn-sm" data-fa="accallhere" data-e="'+esc(g.id)+'">Everyone here</button>' : '<span style="margin-left:auto;font-size:12px;color:var(--text3)">no record yet</span>') + '</div>';
+    g.names.forEach(n=>{
+      const st = feStu(n); const a = feAcc(n);
+      const att = (ev && st && ev.attendance && ev.attendance[st.id]) || {attended:false, accommodationsUsed:[]};
+      const mine = ((st&&st.accommodations)||[]).filter(x=>testing.indexOf(x)>=0);
+      const list = mine.concat(a.digital ? [pilot] : []);
+      const dis = (!ev || !st) ? ' disabled' : '';
+      const boxes = list.length ? list.map(x=>'<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:2px 0"><input type="checkbox" data-fchange="accUsed" data-e="'+esc(g.id)+'" data-s="'+esc(st?st.id:'')+'" data-a="'+esc(x)+'"'+(att.accommodationsUsed.indexOf(x)>=0?' checked':'')+dis+'> '+esc(x===pilot?'One question at a time':x)+'</label>').join('') : '<span style="font-size:12px;color:var(--text3)">No testing accommodations</span>';
+      h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 70px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(g.early&&g.early[n]?' · took it early':'')+'</div></div><div>'+(a.known?feAccChips(n):'')+'</div>' +
+        '<label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-fchange="accHere" data-e="'+esc(g.id)+'" data-s="'+esc(st?st.id:'')+'"'+(att.attended?' checked':'')+dis+'> Here</label><div>'+boxes+'</div></div>';
+    });
+    h += '</div>';
+  });
+  return h;
+}
+function feAccSetupPayload(date){
+  return feAccGroups(date).filter(g=>!feAccEvent(g.id)).map(g=>{
+    const ids = g.names.map(n=>{ const st=feStu(n); return st && st.id; }).filter(Boolean);
+    const gr = Object.keys(g.grades).map(Number); const hs = gr.some(x=>x>=9);
+    return {id:g.id, date:g.date, type:'Test', class:g.course, teacher:g.teacher||'', period:String(g.period), studentIds:ids, level:hs?'HS':'MS', title:'FINAL EXAM · '+g.course+(g.teacher?' ('+g.teacher+')':'')+' · period '+g.period};
+  });
+}
+async function feAccReload(){
+  const ae = await driveFetch('getApprovedEvents');
+  if(ae && ae.ok){ calendarEvents = ae.events || []; }
+}
 function feExemptList(date, slot){
   const out = [];
   feRoster().forEach(n=>{
@@ -6220,7 +6309,7 @@ function feShell(){
     '<button class="btn btn-sm" style="margin-left:auto" data-fa="reload"><i class="ti ti-refresh"></i> Refresh</button></div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
       pill('Submissions','view',{v:'subs'},FE.view==='subs') + pill('Rooms &amp; rosters','view',{v:'rooms'},FE.view==='rooms') +
-      pill('Proctors','view',{v:'proc'},FE.view==='proc') + pill('Exam materials','view',{v:'mat'},FE.view==='mat') + pill('Setup','view',{v:'setup'},FE.view==='setup') + pill('Print','view',{v:'print'},FE.view==='print') +
+      pill('Proctors','view',{v:'proc'},FE.view==='proc') + pill('Exam materials','view',{v:'mat'},FE.view==='mat') + pill('Setup','view',{v:'setup'},FE.view==='setup') + pill('Accommodations','view',{v:'acc'},FE.view==='acc') + pill('Print','view',{v:'print'},FE.view==='print') +
       (issues ? '<span style="font-size:11px;color:#A32D2D;align-self:center;margin-left:6px">'+issues+' thing'+(issues===1?'':'s')+' to fix in Rooms/Proctors</span>' : '') +
     '</div></div><div id="feBody"></div>';
 }
@@ -6230,7 +6319,7 @@ function feRender(){
   if(FE.err){ root.innerHTML='<div class="card"><div class="alert" style="background:#FAECE7;color:#993C1D">'+esc(FE.err)+'</div><button class="btn btn-sm" data-fa="reload">Try again</button></div>'; return; }
   root.innerHTML = feShell();
   const body = g('feBody');
-  body.innerHTML = FE.view==='subs' ? feViewSubs() : FE.view==='rooms' ? feViewRooms() : FE.view==='proc' ? feViewProc() : FE.view==='mat' ? feViewMat() : FE.view==='setup' ? feViewSetup() : feViewPrint();
+  body.innerHTML = FE.view==='subs' ? feViewSubs() : FE.view==='rooms' ? feViewRooms() : FE.view==='acc' ? feViewAcc() : FE.view==='proc' ? feViewProc() : FE.view==='mat' ? feViewMat() : FE.view==='setup' ? feViewSetup() : feViewPrint();
   // Who can change what: admin everything; Testing Center Assistant rooms/proctors (not approvals); everyone else views and prints.
   const role = (typeof currentUser!=='undefined' && currentUser) ? currentUser.role : 'admin';
   const canPlan = role==='admin' || role==='testing', canDecide = role==='admin';
@@ -6238,7 +6327,7 @@ function feRender(){
   root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','addrec','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','addrec','delman','mconfirm','accsetup'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
@@ -6332,8 +6421,9 @@ function feViewRooms(){
         return '<div style="border:1px solid '+(over?'#A32D2D':'var(--border)')+';border-radius:var(--radius);padding:8px 10px">' +
           '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--navy)"><span>'+esc(feRoomName(id))+'</span><span style="color:'+(over?'#A32D2D':'var(--text2)')+'">'+list.length+' / '+FE.plan.cap+(over?' · over':'')+'</span></div>' +
           '<div style="font-size:11px;color:var(--text2);margin-bottom:4px">Proctor: '+esc(feProctor(id,b.date,b.slot)||'—')+'</div>' +
+          '<div style="font-size:11px;color:var(--text2);margin-bottom:4px">'+feAccSummary(list.map(r=>r.name))+'</div>' +
           '<div style="font-size:11px;color:var(--navy);margin-bottom:6px;line-height:1.4">'+(()=>{ const c={}; list.forEach(r=>{ const k=feExamLabel(r); c[k]=(c[k]||0)+1; }); return Object.keys(c).sort().map(k=>esc(k)+' &times;'+c[k]).join(' &middot; '); })()+'</div>' +
-          list.map(r=>'<div style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 0;border-top:1px solid var(--border)"><span style="flex:1">'+esc(r.name)+(r.pend?' <span title="Exam pass waiting for review" style="color:#854F0B">⏳</span>':'')+'<div style="font-size:10px;color:var(--text3)">gr '+r.grade+' · '+esc(r.course)+(r.teacher?' · '+esc(r.teacher):'')+'</div></span>' +
+          list.map(r=>'<div style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 0;border-top:1px solid var(--border)"><span style="flex:1">'+esc(r.name)+(r.pend?' <span title="Exam pass waiting for review" style="color:#854F0B">⏳</span>':'')+'<div style="font-size:10px;color:var(--text3)">gr '+r.grade+' · '+esc(r.course)+(r.teacher?' · '+esc(r.teacher):'')+'</div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">'+feAccChips(r.name)+'</div></span>' +
             '<select data-fchange="move" data-n="'+esc(r.name)+'" data-b="'+b.date+'|'+b.slot+'" style="font-size:11px;padding:2px;border:1px solid var(--border2);border-radius:4px;max-width:90px">'+FE.plan.rooms.filter(x=>feRoomOpen(x.id,b.date,b.slot)||x.id===r.room).map(x=>'<option value="'+x.id+'"'+(x.id===r.room?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></div>').join('') + '</div>';
       }).join('') + '</div>' + feExemptHtml(b) + '</div>';
   });
@@ -6514,7 +6604,7 @@ function feSheetCss(){ return 'body{font-family:Arial,sans-serif;color:#222;marg
 function feBlockTable(rows, b){
   const end = FE_SLOTS[b.slot].min + Math.round(FE_EXAM_MIN*FE_EXT);
   return '<table><tr><th>Student</th><th>Gr</th><th>Class</th><th>Starts</th><th>Ends (1.5×)</th><th>Here</th><th>Notes</th></tr>' +
-    rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.grade+'</td><td>'+esc(r.course)+(r.teacher?' <span style="color:#777">('+esc(r.teacher)+')</span>':'')+'</td><td>'+FE_SLOTS[b.slot].time+'</td><td>'+fmtTime(end)+'</td><td><span class="box"></span></td><td>'+esc(feFmt(r.ckey))+'</td></tr>').join('') + '</table>';
+    rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.grade+'</td><td>'+esc(r.course)+(r.teacher?' <span style="color:#777">('+esc(r.teacher)+')</span>':'')+'</td><td>'+FE_SLOTS[b.slot].time+'</td><td>'+fmtTime(end)+'</td><td><span class="box"></span></td><td>'+esc(feAccText(r.name))+(feFmt(r.ckey)?'<br>'+esc(feFmt(r.ckey)):'')+'</td></tr>').join('') + '</table>';
 }
 function feExemptPrint(b){
   const ex = feExemptList(b.date,b.slot); if(!ex.length) return '';
@@ -6533,7 +6623,7 @@ function fePrint(roster){
     FE.plan.rooms.filter(r=>ids[r.id]).forEach(room=>{
       pages += '<div class="pg"><h1>'+esc(room.name)+' — '+esc(feDayLabel(date))+'</h1><div class="sub">Final exam facilitator sheet · extended time 1.5× · Learning Center</div>' +
         blocks.map(b=>{ const rows = b.rows.filter(r=>r.room===room.id); if(!rows.length) return '';
-          return '<h2>'+FE_SLOTS[b.slot].time+' · Proctor: '+esc(feProctor(room.id,b.date,b.slot)||'________________')+' · '+rows.length+' students</h2>'+feBlockTable(rows,b); }).join('') +
+          return '<h2>'+FE_SLOTS[b.slot].time+' · Proctor: '+esc(feProctor(room.id,b.date,b.slot)||'________________')+' · '+rows.length+' students</h2><div class="note">'+esc(feAccSummary(rows.map(r=>r.name)))+'</div>'+feBlockTable(rows,b); }).join('') +
         '<div class="note">Students stay in the room until their exam is finished. Students with a second exam stay for it. Exams must be completed by 3:00 PM on Friday, December 18.</div></div>';
     });
   });
@@ -6680,7 +6770,7 @@ function feViewMat(){
       const col = c.status==='received'?'#0F6E56':c.status==='marked'?'#0F6E56':c.status==='possible'?'#854F0B':'#A32D2D';
       const lab = c.status==='received'?'In':c.status==='marked'?'Marked in':c.status==='possible'?'Need a look':'Not in yet';
       h += '<div style="display:grid;grid-template-columns:110px 1fr;gap:8px;border-top:1px solid var(--border);padding:6px 0;font-size:12px"><div style="color:'+col+';font-weight:700">'+lab+'</div><div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline"><b>'+esc(c.label)+'</b><span style="color:var(--text3)">'+c.count+' student'+(c.count===1?'':'s')+' · first exam '+esc(feDayLabel(c.first.date).split(',')[0].slice(0,3))+' '+FE_SLOTS[c.first.slot].time+'</span>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline"><b>'+esc(c.label)+'</b><span style="color:var(--text3)">'+c.count+' student'+(c.count===1?'':'s')+' ('+feAccSummary(Object.keys(c.students))+')'+' · first exam '+esc(feDayLabel(c.first.date).split(',')[0].slice(0,3))+' '+FE_SLOTS[c.first.slot].time+'</span>' +
         '<select data-fchange="mfmt" data-k="'+esc(c.key)+'" style="margin-left:auto;font-size:11px;padding:2px;border:1px solid var(--border2);border-radius:4px"><option value="">Format…</option>'+FE_FORMATS.map(x=>'<option'+(m.format[c.key]===x?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>' +
         '<label style="color:var(--text2)"><input type="checkbox" data-fchange="mmark" data-k="'+esc(c.key)+'"'+(m.marked[c.key]?' checked':'')+'> I have it another way</label></div>' +
         c.files.map(f=>feFileHtml(f, true, f.tier==='match'||m.confirm[f.id])).join('') + '</div></div>';
@@ -6758,6 +6848,18 @@ function feClick(ev){
       FE.plan.publishedAt = payload.published; feSaveSoon(); feRender();
     }catch(e){ alert('Could not publish rooms. Nothing was changed.\n\nReason: '+(e&&e.message?e.message:e)+'\n\nIf it says unknown action, the portal backend still needs the update (PortalBackend, Access, ExamPortalApi).'); const pe2=g('fePub'); if(pe2) pe2.textContent=fePubStatus(); } })();
   }
+  else if(a==='accsetup'){
+    const payload = feAccSetupPayload(FE.day); if(!payload.length) return;
+    (async()=>{ try{
+      const r = await drivePost({action:'examEnsureEvents', events:payload});
+      if(!r || !r.ok) throw new Error((r && (r.error||r.message)) || 'No answer from the portal backend');
+      await feAccReload(); feRender();
+    }catch(e){ alert('Could not set up the records. Nothing was changed.\n\nReason: '+(e&&e.message?e.message:e)+'\n\nIf it says unknown action, the portal backend still needs the update (PortalBackend, Access, ExamPortalApi).'); } })();
+  }
+  else if(a==='accallhere'){
+    const id=d('e'); const g=feAccGroups(FE.day).find(x=>x.id===id); if(!g) return;
+    (async()=>{ for(const n of g.names){ const st=feStu(n); if(!st) continue; const ev=feAccEvent(id); const cur=ev&&ev.attendance&&ev.attendance[st.id]; if(!(cur&&cur.attended)) await toggleAttendance(id, st.id, true); } feRender(); })();
+  }
   else if(a==='groupall'){ if(confirm('Re-group every exam block this week so each exam is in one room? This replaces any students you moved by hand.')){ feGroupAll(); feSaveSoon(); feRender(); } }
   else if(a==='clearov'){ if(confirm('Clear every student move and go back to grade-level rooms?')){ FE.plan.overrides={}; FE.plan.rooms=FE.plan.rooms.filter(r=>r.id!=='ovf'); feSaveSoon(); feRender(); } }
   else if(a==='addroom'){ FE.plan.rooms.push({id:'r'+Date.now().toString(36), name:'Room '+(FE.plan.rooms.length+1), proctor:'', grades:[]}); feSaveSoon(); feRender(); }
@@ -6796,6 +6898,13 @@ function feChange(ev){
   else if(a==='gradeF'){ FE.gradeF=v; feRender(); }
   else if(a==='statusF'){ FE.statusF=v; feRender(); }
   else if(a==='printDay'){ FE.printDay=v; }
+  else if(a==='accHere'){ const sid=d('s'), e=d('e'); if(!sid) return; toggleAttendance(e, sid, t.checked).then(()=>feRender()); }
+  else if(a==='accUsed'){
+    const sid=d('s'), e=d('e'), an=d('a'); if(!sid) return;
+    (async()=>{ const ev=feAccEvent(e); const cur=ev&&ev.attendance&&ev.attendance[sid];
+      if(t.checked && !(cur&&cur.attended)) await toggleAttendance(e, sid, true);
+      await toggleAccommUsed(e, sid, an, t.checked); feRender(); })();
+  }
   else if(a==='recKind'){ const pd=g('feManPd'); if(pd) pd.style.display = (v==='nop'||v==='out') ? 'none' : ''; }
   else if(a==='manName'){
     const sel = g('feManPd'); const ex = feExamsFor(v).filter(e=>e.type!=='none');
