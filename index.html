@@ -6006,7 +6006,9 @@ const FE_DEFAULT_PLAN = () => ({
     {id:'r4',name:'Room 4',proctor:'Mrs. Barker',grades:[6,11]}
   ],
   proctorNames:['Nicole Railsback','Mrs. MacKay','Mrs. Seabourn','Mrs. Barker'],
-  overrides:{}, proctors:{}, manual:{}
+  overrides:{}, proctors:{}, manual:{},
+  // Students confirmed to be taking every exam (no pass). Counts as "heard from".
+  nopass:{'Jaxon Warren':true,'Campbell Giddens':true,'Kayla Fuentes':true,'Lily Swanzy':true,'Mason Martinez':true,'Jack Mann':true,'Mia Barr':true,'Maverick Garrett':true,'Delilah Pugh':true,'Caroline Boucher':true,'Nolan Trousdale':true,'Fisher Garrett':true}
 });
 
 let FE = { loaded:false, loading:false, err:'', reqs:{}, plan:FE_DEFAULT_PLAN(), view:'subs', day:'2026-12-14', gradeF:'', statusF:'', save:'', printDay:'all' };
@@ -6206,12 +6208,14 @@ function feRender(){
   root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','clearov','addroom','delroom','addman','delman','mconfirm'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
 }
 
+function feNoPass(n){ return !!(FE.plan && FE.plan.nopass && FE.plan.nopass[n]); }
+function feHeard(n){ return !!(FE.reqs[n] || feManualFor(n).length || feNoPass(n)); }
 // Hand-added exemptions for one student: [{key, period, course}]
 function feManualFor(n){
   const out=[]; const ex = STUDENT_SCHEDULES[n] ? feExamsFor(n) : [];
@@ -6226,14 +6230,14 @@ function feManualFor(n){
 function feViewSubs(){
   const names = feRoster();
   const subNames = names.filter(n=>FE.reqs[n]);
-  const notIn = names.filter(n=>!FE.reqs[n] && !feManualFor(n).length);
+  const notIn = names.filter(n=>!feHeard(n));
   let pend=0, appr=0, den=0;
   subNames.forEach(n=>(FE.reqs[n].classes||[]).forEach(c=>{ if(!c.pass) return; const s=c.status||'pending'; if(s==='approved')appr++; else if(s==='denied')den++; else pend++; }));
   names.forEach(n=>{ appr += feManualFor(n).length; });
   const gr = FE.gradeF, st = FE.statusF;
   const opt = (v,l,cur)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
   let h = '<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-    [[names.filter(n=>FE.reqs[n]||feManualFor(n).length).length+' of '+names.length+' submitted','#e8f0f8','#185FA5'],[pend+(pend===1?' pass':' passes')+' waiting','#FAEEDA','#854F0B'],[appr+(appr===1?' pass':' passes')+' approved','#E1F5EE','#0F6E56'],[den+(den===1?' pass':' passes')+' not approved','#FAECE7','#993C1D']].map(c=>'<span style="font-size:12px;padding:3px 10px;border-radius:20px;background:'+c[1]+';color:'+c[2]+'">'+c[0]+'</span>').join('') + '</div>' +
+    [[names.filter(feHeard).length+' of '+names.length+' submitted','#e8f0f8','#185FA5'],[pend+(pend===1?' pass':' passes')+' waiting','#FAEEDA','#854F0B'],[appr+(appr===1?' pass':' passes')+' approved','#E1F5EE','#0F6E56'],[den+(den===1?' pass':' passes')+' not approved','#FAECE7','#993C1D']].map(c=>'<span style="font-size:12px;padding:3px 10px;border-radius:20px;background:'+c[1]+';color:'+c[2]+'">'+c[0]+'</span>').join('') + '</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><select data-fchange="gradeF" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)">'+opt('','All grades',gr)+[6,7,8,9,10,11,12].map(x=>opt(String(x),'Grade '+x,gr)).join('')+'</select>' +
     '<select data-fchange="statusF" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)">'+opt('','All requests',st)+opt('pending','Waiting for review',st)+opt('approved','Approved',st)+opt('denied','Not approved',st)+opt('none','Not submitted',st)+'</select></div></div>';
 
@@ -6242,7 +6246,7 @@ function feViewSubs(){
     h += '<div class="card"><div class="card-title">Not submitted ('+notIn.filter(gok).length+')</div><div style="font-size:13px;line-height:1.8">'+(notIn.filter(gok).map(n=>esc(n)+' <span style="color:var(--text3)">· gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+'</span>').join('<br>')||'Everyone has submitted.')+'</div></div>';
     return h;
   }
-  const cardNames = names.filter(n=>FE.reqs[n] || feManualFor(n).length).filter(gok);
+  const cardNames = names.filter(feHeard).filter(gok);
   const cards = cardNames.map(n=>{
     const r = FE.reqs[n] || {classes:[]};
     const allPasses = (r.classes||[]).filter(c=>c.pass);
@@ -6264,8 +6268,9 @@ function feViewSubs(){
         '<td style="padding:5px 6px">Added by hand</td>' +
         '<td style="padding:5px 6px;color:#0F6E56;font-weight:700">approved</td>' +
         '<td style="padding:5px 6px;white-space:nowrap"><button class="btn btn-sm" data-fa="delman" data-k="'+esc(m.key)+'">Remove</button></td></tr>').join('');
-    return '<div class="card" style="padding:10px 14px"><div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:4px">'+esc(n)+' <span style="font-weight:400;color:var(--text3)">· grade '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(FE.reqs[n] ? ' · submitted '+(r.submitted?new Date(r.submitted).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'') : ' · added by hand')+'</span></div>' +
-      (rows ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--text3);font-size:10px;text-align:left"><td>CLASS</td><td>Q1 / Q2</td><td>AVG</td><td>PASS</td><td>STATUS</td><td></td></tr>'+rows+'</table>' : '<div style="font-size:12px;color:var(--text3)">'+(nDenied && !st ? 'No active pass requests ('+nDenied+' not approved, see the "Not approved" filter).' : 'No exam pass requested.')+'</div>') + '</div>';
+    return '<div class="card" style="padding:10px 14px"><div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:4px">'+esc(n)+' <span style="font-weight:400;color:var(--text3)">· grade '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(FE.reqs[n] ? ' · submitted '+(r.submitted?new Date(r.submitted).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'') : (feManualFor(n).length ? ' · added by hand' : ' · no pass'))+'</span></div>' +
+      (rows ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--text3);font-size:10px;text-align:left"><td>CLASS</td><td>Q1 / Q2</td><td>AVG</td><td>PASS</td><td>STATUS</td><td></td></tr>'+rows+'</table>' : (feNoPass(n) ? '' : '<div style="font-size:12px;color:var(--text3)">'+(nDenied && !st ? 'No active pass requests ('+nDenied+' not approved, see the "Not approved" filter).' : 'No exam pass requested.')+'</div>')) +
+      (feNoPass(n) && !st ? '<div style="font-size:12px;color:#0F6E56;margin-top:4px;display:flex;align-items:center;gap:8px"><b>Taking every exam (no pass)</b> <button class="btn btn-sm" data-fa="delnop" data-n="'+esc(n)+'">Remove</button></div>' : '') + '</div>';
   }).join('');
   h += cards || '<div class="card" style="color:var(--text3);font-size:13px">Nothing here yet.</div>';
 
@@ -6276,6 +6281,13 @@ function feViewSubs(){
     '<select id="feManPd" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Pick a student first</option></select>' +
     '<button class="btn btn-sm btn-primary" data-fa="addman">Add</button></div>' +
     (man.length ? '<div style="margin-top:10px;font-size:12px">'+man.map(k=>{ const p=k.split('|'); const ex=(STUDENT_SCHEDULES[p[0]]?feExamsFor(p[0]):[]).find(e=>String(e.period)===String(p[1])); return esc(p[0])+' — Period '+esc(p[1])+(ex?' · '+esc(ex.course):'')+' <span class="pill" data-fa="delman" data-k="'+esc(k)+'">remove</span>'; }).join('<br>')+'</div>' : '') + '</div>';
+
+  // Students confirmed to be taking every exam
+  const nop = Object.keys(FE.plan.nopass||{}).filter(k=>FE.plan.nopass[k]).sort();
+  h += '<div class="card"><div class="card-title">Taking every exam (no pass)</div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">For a student you have confirmed is not using an exam pass. They stay on the room rosters and count as heard from.</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="feNopName" style="padding:6px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="">Student…</option>'+names.filter(n=>!feNoPass(n)).map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>' +
+    '<button class="btn btn-sm btn-primary" data-fa="addnop">Add</button></div>' +
+    (nop.length ? '<div style="margin-top:10px;font-size:12px">'+nop.map(n=>esc(n)+' <span class="pill" data-fa="delnop" data-n="'+esc(n)+'">remove</span>').join('<br>')+'</div>' : '') + '</div>';
   return h;
 }
 
@@ -6679,6 +6691,8 @@ function feClick(ev){
     const n=g('feManName').value, p=g('feManPd').value; if(!n||!p){ alert('Pick a student and a class.'); return; }
     FE.plan.manual[feKey(n,p)] = true; feSaveSoon(); feRender();
   }
+  else if(a==='addnop'){ const n=g('feNopName').value; if(!n){ alert('Pick a student.'); return; } FE.plan.nopass=FE.plan.nopass||{}; FE.plan.nopass[n]=true; feSaveSoon(); feRender(); }
+  else if(a==='delnop'){ if(FE.plan.nopass) delete FE.plan.nopass[d('n')]; feSaveSoon(); feRender(); }
   else if(a==='delman'){ delete FE.plan.manual[d('k')]; feSaveSoon(); feRender(); }
   else if(a==='mreload'){ FE.mat.loaded=false; FE.mat.err=''; feMatLoad(); }
   else if(a==='mconfirm'){ feM().confirm[d('f')]=true; feSaveSoon(); feRender(); }
