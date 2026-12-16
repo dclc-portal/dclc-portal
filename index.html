@@ -6143,12 +6143,12 @@ function feAccGroups(date){
   // Students who took the exam early still need their accommodations recorded, on the exam's scheduled day
   feRoster().forEach(n=>{
     feExamsFor(n).forEach(e=>{
-      const ex0=feExempt(n,e.period); if(e.type!=='dclc' || e.date!==date || (ex0!=='early' && ex0!=='class')) return;
+      const ex0=feExempt(n,e.period); if(e.type!=='dclc' || e.date!==date || (ex0!=='early' && ex0!=='class' && ex0!=='makeup')) return;
       const gr = parseInt(STUDENT_SCHEDULES[n].grade,10);
       const k = e.teacher+'|'+e.course+'|'+e.period;
       const g = out[k] = out[k] || {date, slot:e.slot, teacher:e.teacher, course:e.course, period:e.period, names:[], grades:{}};
       if(g.names.indexOf(n)<0) g.names.push(n);
-      g.grades[gr]=1; if(ex0==='class'){ g.cls = g.cls||{}; g.cls[n]=true; } else { g.early = g.early||{}; g.early[n]=true; }
+      g.grades[gr]=1; if(ex0==='class'){ g.cls = g.cls||{}; g.cls[n]=true; } else if(ex0==='makeup'){ g.mk = g.mk||{}; g.mk[n]=true; } else { g.early = g.early||{}; g.early[n]=true; }
     });
   });
   return Object.keys(out).map(k=>{ const g=out[k]; g.id=feAccEvId(date,g); g.names.sort((a,b)=>a.localeCompare(b)); return g; })
@@ -6172,14 +6172,17 @@ function feViewAcc(){
       (ev ? '<span style="margin-left:auto;font-size:12px;color:var(--text2)">'+here+' of '+g.names.length+' here</span><button class="btn btn-sm" data-fa="accallhere" data-e="'+esc(g.id)+'">Everyone here</button>' : '<span style="margin-left:auto;font-size:12px;color:var(--text3)">no record yet</span>') + '</div>';
     g.names.forEach(n=>{
       const st = feStu(n); const a = feAcc(n);
-      if(g.cls && g.cls[n]){ h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 70px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+' · chose to take it in class</div></div><div>'+(a.known?feAccChips(n):'')+'</div><div></div><div style="color:#854F0B;font-weight:700">No accommodations given <span style="font-weight:400;color:var(--text3)">(chose to take it in the classroom)</span></div></div>'; return; }
+      const mkBox=(kind,on)=>'<label style="display:flex;align-items:center;gap:5px;margin-top:3px"><input type="checkbox" data-fchange="accMark" data-kind="'+kind+'" data-n="'+esc(n)+'" data-p="'+esc(g.period)+'"'+(on?' checked':'')+'> '+(kind==='class'?'In class':'Absent / make-up')+'</label>';
+      const undo='';
+      if(g.cls && g.cls[n]){ h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 118px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+' · chose to take it in class</div></div><div>'+(a.known?feAccChips(n):'')+'</div><div>'+mkBox('class',true)+'</div><div><span style="color:#854F0B;font-weight:700">No accommodations given</span> <span style="color:var(--text3)">(chose to take it in the classroom)</span> '+undo+'</div></div>'; return; }
+      if(g.mk && g.mk[n]){ const mw=(FE.plan.makeups&&FE.plan.makeups[feKey(n,g.period)]||{}).why; h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 118px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+' · make-up needed</div></div><div>'+(a.known?feAccChips(n):'')+'</div><div>'+mkBox('mk',true)+'</div><div><span style="color:#854F0B;font-weight:700">Make-up needed</span> <select data-fchange="accWhy" data-n="'+esc(n)+'" data-p="'+esc(g.period)+'" style="padding:2px;font-size:11px;border:1px solid var(--border2);border-radius:var(--radius)"><option value="absent"'+(mw==='sick'?'':' selected')+'>absent</option><option value="sick"'+(mw==='sick'?' selected':'')+'>sick</option></select> <span style="color:var(--text3)">on the Make-ups list</span></div></div>'; return; }
       const att = (ev && st && ev.attendance && ev.attendance[st.id]) || {attended:false, accommodationsUsed:[]};
       const mine = ((st&&st.accommodations)||[]).filter(x=>testing.indexOf(x)>=0);
       const list = mine.concat(a.digital ? [pilot] : []);
       const dis = (!ev || !st) ? ' disabled' : '';
       const boxes = list.length ? list.map(x=>'<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:2px 0"><input type="checkbox" data-fchange="accUsed" data-e="'+esc(g.id)+'" data-s="'+esc(st?st.id:'')+'" data-a="'+esc(x)+'"'+(att.accommodationsUsed.indexOf(x)>=0?' checked':'')+dis+'> '+esc(x===pilot?'One question at a time':x)+'</label>').join('') : '<span style="font-size:12px;color:var(--text3)">No testing accommodations</span>';
-      h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 70px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(g.early&&g.early[n]?' · took it early':'')+'</div></div><div>'+(a.known?feAccChips(n):'')+'</div>' +
-        '<label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-fchange="accHere" data-e="'+esc(g.id)+'" data-s="'+esc(st?st.id:'')+'"'+(att.attended?' checked':'')+dis+'> Here</label><div>'+boxes+'</div></div>';
+      h += '<div style="display:grid;grid-template-columns:minmax(0,150px) 70px 118px minmax(0,1fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--border);font-size:12px"><div><b>'+esc(n)+'</b><div style="font-size:10px;color:var(--text3)">gr '+parseInt(STUDENT_SCHEDULES[n].grade,10)+(g.early&&g.early[n]?' · took it early':'')+'</div></div><div>'+(a.known?feAccChips(n):'')+'</div>' +
+        '<div><label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-fchange="accHere" data-e="'+esc(g.id)+'" data-s="'+esc(st?st.id:'')+'"'+(att.attended?' checked':'')+dis+'> Here</label>'+(g.early&&g.early[n]?'':mkBox('class',false)+mkBox('mk',false))+'</div><div>'+boxes+'</div></div>';
     });
     h += '</div>';
   });
@@ -6328,7 +6331,7 @@ function feRender(){
   root.querySelectorAll('[data-fchange]').forEach(el=>{ if(blockPlan && el.getAttribute('data-fchange')!=='gradeF' && el.getAttribute('data-fchange')!=='statusF' && el.getAttribute('data-fchange')!=='printDay' && !(canDecide && /^m(sel|email|subj|tpl|ok)$/.test(el.getAttribute('data-fchange')))) el.disabled = true; });
   root.querySelectorAll('button[data-fa],span[data-fa]').forEach(el=>{
     const a = el.getAttribute('data-fa');
-    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','addrec','delman','mconfirm','accsetup','mkdone'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
+    if(((a==='decide'||a==='rempass'||a==='mdraft'||a==='msend'||a==='publishrooms') && blockDecide) || (blockPlan && ['balance','groupexam','groupall','addnop','delnop','addout','delout','clearov','addroom','delroom','addman','addrec','delman','mconfirm','accsetup','mkdone','accUndo'].indexOf(a)>=0)) { el.disabled = true; el.style.opacity='.4'; el.style.pointerEvents='none'; }
   });
   if(blockPlan){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='View only — your account can look at and print these pages but not change them.'; body.prepend(n); }
   else if(blockDecide && FE.view==='subs'){ const n=document.createElement('div'); n.className='alert'; n.style.cssText='background:#FAEEDA;color:#854F0B;font-size:12px'; n.textContent='Only Mrs. Seabourn approves or denies exam passes.'; body.prepend(n); }
@@ -6883,6 +6886,7 @@ function feClick(ev){
   }
   else if(a==='delout'){ if(FE.plan.out) delete FE.plan.out[d('n')]; feSaveSoon(); feRender(); }
   else if(a==='delnop'){ if(FE.plan.nopass) delete FE.plan.nopass[d('n')]; feSaveSoon(); feRender(); }
+  else if(a==='accUndo'){ const k=feKey(d('n'),d('p')); delete FE.plan.manual[k]; if(FE.plan.makeups) delete FE.plan.makeups[k]; feSaveSoon(); feRender(); }
   else if(a==='mkdone'){ const k=d('k'); if(FE.plan.makeups&&FE.plan.makeups[k]){ FE.plan.makeups[k].done=!FE.plan.makeups[k].done; } feSaveSoon(); feRender(); }
   else if(a==='delman'){ delete FE.plan.manual[d('k')]; if(FE.plan.makeups) delete FE.plan.makeups[d('k')]; feSaveSoon(); feRender(); }
   else if(a==='mreload'){ FE.mat.loaded=false; FE.mat.err=''; feMatLoad(); }
@@ -6908,6 +6912,12 @@ function feChange(ev){
   else if(a==='gradeF'){ FE.gradeF=v; feRender(); }
   else if(a==='statusF'){ FE.statusF=v; feRender(); }
   else if(a==='printDay'){ FE.printDay=v; }
+  else if(a==='accMark'){ const n=d('n'), p=d('p'), kind=d('kind'); FE.plan.manual=FE.plan.manual||{}; const k=feKey(n,p);
+    if(t.checked){ FE.plan.manual[k] = kind==='class' ? 'class' : 'makeup';
+      if(kind!=='class'){ FE.plan.makeups=FE.plan.makeups||{}; FE.plan.makeups[k]={why:'absent', at:new Date().toISOString(), done:false}; } }
+    else { delete FE.plan.manual[k]; if(FE.plan.makeups) delete FE.plan.makeups[k]; }
+    feSaveSoon(); feRender(); }
+  else if(a==='accWhy'){ const k=feKey(d('n'),d('p')); FE.plan.makeups=FE.plan.makeups||{}; const m=FE.plan.makeups[k]||(FE.plan.makeups[k]={at:new Date().toISOString(),done:false}); m.why=v; feSaveSoon(); feRender(); }
   else if(a==='accHere'){ const sid=d('s'), e=d('e'); if(!sid) return; toggleAttendance(e, sid, t.checked).then(()=>feRender()); }
   else if(a==='accUsed'){
     const sid=d('s'), e=d('e'), an=d('a'); if(!sid) return;
